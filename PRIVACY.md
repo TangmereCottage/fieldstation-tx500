@@ -1,5 +1,11 @@
 # Privacy and network connections
 
+## In brief
+
+PSK Reporter submissions are opt-in. DX Cluster connects only when you select **Connect**; it uses unencrypted public Telnet/TCP nodes and sends a callsign for login, so do not use a password-protected node. Cloud integrations require their own configuration, and credentials are stored in macOS Keychain. Simulation and Demo modes let you explore supported views without transmitting RF.
+
+The app does not read cloud credentials just to open its main window or the Station preferences. It reads cloud Keychain items when you open Logbook, open Cloud & Logbook Accounts, or use a cloud service. The locally signed release may still prompt for access to individual saved items, especially after replacing the app with a new build; macOS controls those prompts. No Keychain access checks are disabled to suppress them.
+
 The Power Calibration workbench (2.290) processes manually entered observations
 or a selected local CSV in memory. It never opens a radio port, uploads data,
 reads credentials or launches supplied scripts. CSV and analysis files are

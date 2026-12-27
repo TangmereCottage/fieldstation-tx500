@@ -190,7 +190,7 @@ else
     XARA_BUNDLED=0
     echo "==> No xara library found; the Winlink page will report the modem as not built in."
 fi
-for DOC in LICENSE THIRD_PARTY_LICENSES.md README.md QUICKSTART-FA.md; do
+for DOC in LICENSE THIRD_PARTY_LICENSES.md README.md; do
     /bin/cp "$DOC" "$APP_NAME/Contents/Resources/$DOC"
 done
 /bin/cp Resources/Info.plist "$APP_NAME/Contents/Info.plist"
