@@ -18,6 +18,13 @@ FOUNDATION_EXPORT NSString *const TXStationRadioChanged;
 @property(nonatomic, readonly) double lastLatency;
 @property(nonatomic, copy, nullable) id (^transportFactory)(NSString *path);
 - (BOOL)selectOwner:(NSString *)owner port:(NSString *)path error:(NSError **)error;
+// Set while a maintenance tool screen has the serial port to itself (Firmware, Time Sync, Radio
+// Screen, CAT Studio and the other tools open the port on their own). The shared connection
+// then stays closed whoever asks for it: selectOwner answers NO and opens nothing. Without
+// this, any station still running behind the tool screen could take the port back and the tool
+// would find it busy. exclusiveRefusal is called (on any thread) with the owner that asked.
+@property(atomic) BOOL exclusiveToolActive;
+@property(atomic, copy, nullable) void (^exclusiveRefusal)(NSString *owner);
 - (nullable NSString *)query:(NSString *)command error:(NSError **)error;
 // The deadline is the caller's (kept between 0.05 and 0.8 s); the old form keeps 0.8 s.
 - (nullable NSString *)query:(NSString *)command timeout:(NSTimeInterval)timeout error:(NSError **)error;

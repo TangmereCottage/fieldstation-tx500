@@ -101,6 +101,13 @@ NSString *const TXStationRadioChanged=@"TXStationRadioChanged";
 }
 - (BOOL)reject:(NSString *)text error:(NSError **)error { if(error) *error=TXVoiceError(text); [self publish:text]; return NO; }
 - (BOOL)selectOwner:(NSString *)owner port:(NSString *)path error:(NSError **)error {
+    if(self.exclusiveToolActive) {
+        // A tool screen has the port. Nothing is opened and nothing changes.
+        if(error) *error=TXVoiceError(@"A tool screen is using the radio's port. Open an operating screen to reconnect.");
+        void (^refused)(NSString *)=self.exclusiveRefusal;
+        if(refused) refused(owner ?: @"");
+        return NO;
+    }
     [_lock lock];
     if(!_transport && [_port isEqual:path] && path.length)
         _transport=self.transportFactory ? self.transportFactory(path) : [[TX500VoiceCATRadio alloc] initWithPort:path];
@@ -442,7 +449,7 @@ NSString *const TXStationRadioChanged=@"TXStationRadioChanged";
 - (BOOL)reopenTransportIfIdle {
     [_lock lock];
     BOOL reopened=NO;
-    if(!_ownsTX && !_faulted && _port.length && _owner.length) {
+    if(!_ownsTX && !_faulted && _port.length && _owner.length && !self.exclusiveToolActive) {
         [_transport close];
         _transport=self.transportFactory ? self.transportFactory(_port) : [[TX500VoiceCATRadio alloc] initWithPort:_port];
         _snapshot=@{}; _receiveFailureStreak=0; reopened=YES;

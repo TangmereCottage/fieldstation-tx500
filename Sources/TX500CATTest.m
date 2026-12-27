@@ -458,7 +458,13 @@ NSArray<NSString *> *TXValidatedCATMacro(NSString *source, NSError **error) {
     NSMutableArray<NSString *> *result = [NSMutableArray array];
     NSArray<NSString *> *lines = [source componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet];
     NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:
-        @"^(ID|IF|FA|MD|PC|FL|PA|RA|VL|SM0|FA[0-9]{11}|MD[1-7]|PC(?:0[1-9][0-9]|100)|FL[0-3][0-1]?|PA[01]|RA0[01]);$"
+        // Reads first: the original ten, then every other read the shared connection already
+        // allows in normal operation (TX500StationCore), and the meter selector RM0-RM3 that
+        // goes with RM;. Then the settings: the original ones and the DIG gain. Nothing here can
+        // key the transmitter or switch VOX on.
+        @"^(ID|IF|FA|MD|PC|FL|PA|RA|VL|SM0"
+        @"|FB|PT|FR|FT|XT|VX|TY|MA|KS|FW|SQ0|SM1|RM|RM[0-3]"
+        @"|FA[0-9]{11}|MD[1-7]|PC(?:0[1-9][0-9]|100)|FL[0-3][0-1]?|PA[01]|RA0[01]|MA(?:0[0-9]{2}|100));$"
         options:0 error:nil];
     for (NSUInteger lineIndex = 0; lineIndex < lines.count; lineIndex++) {
         NSString *line = lines[lineIndex];
@@ -493,6 +499,7 @@ static NSString *MacroReadbackQuery(NSString *command) {
     if ([command hasPrefix:@"FL"]) return @"FL;";
     if ([command hasPrefix:@"PA"]) return @"PA;";
     if ([command hasPrefix:@"RA"]) return @"RA;";
+    if ([command hasPrefix:@"MA"]) return @"MA;";
     return nil;
 }
 

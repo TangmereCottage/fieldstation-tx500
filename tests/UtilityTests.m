@@ -262,6 +262,12 @@ int main(void) { @autoreleasepool {
     Check(steps.count == 3 && !macroError, @"Safe macro parsed");
     Check(!TXValidatedCATMacro(@"TX1;", NULL) && !TXValidatedCATMacro(@"FA21074000;", NULL) &&
           !TXValidatedCATMacro(@"MD6; PC050;", NULL), @"Unsafe or malformed macro rejected");
+    // The reads the app itself uses in normal operation are allowed, with the meter selector and the DIG gain.
+    for (NSString *allowed in @[@"MA;", @"RM;", @"RM0;", @"RM1;", @"RM2;", @"RM3;", @"FB;", @"PT;", @"FR;", @"FT;", @"XT;", @"VX;", @"TY;", @"KS;", @"FW;", @"SQ0;", @"SM1;", @"MA000;", @"MA050;", @"MA100;", @"ma;", @"RM1;\nRM;"])
+        Check(TXValidatedCATMacro(allowed, NULL) != nil, [NSString stringWithFormat:@"Safe CAT command accepted: %@", allowed]);
+    // Anything that can key the transmitter, switch VOX on, or is out of range stays refused.
+    for (NSString *refused in @[@"TX;", @"TX0;", @"RX;", @"KY CQ;", @"VX1;", @"VX0;", @"MA101;", @"MA50;", @"MA1000;", @"RM4;", @"RM1;RM;", @"SQ0255;", @"KS020;", @"FW0500;", @"FB00007074000;", @"PT1;", @"FT1;", @"FR1;", @"AC011;", @"MW;", @"TO;"])
+        Check(TXValidatedCATMacro(refused, NULL) == nil, [NSString stringWithFormat:@"Unsafe or unsupported CAT command refused: %@", refused]);
     int macroM, macroS; char macroPath[256];
     Check(openpty(&macroM, &macroS, macroPath, NULL, NULL) == 0, @"Macro pty");
     NSString *macroPortPath = @(macroPath);

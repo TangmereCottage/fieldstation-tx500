@@ -427,7 +427,7 @@ static inline BOOL ToolsIsCATSetCommand(NSString *cmd) {
     NSString *c = [[cmd stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
                    stringByReplacingOccurrencesOfString:@";" withString:@""];
     if (c.length > 2) {
-        if ([c hasPrefix:@"SM"]) return NO;
+        if ([c hasPrefix:@"SM"] || [c isEqualToString:@"SQ0"]) return NO; // three-letter reads
         return YES;
     }
     return NO;

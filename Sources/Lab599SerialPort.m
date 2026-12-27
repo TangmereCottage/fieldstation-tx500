@@ -60,7 +60,12 @@ static BOOL Cancelled(Lab599Cancellation *token, NSError **error) {
     port->_catSpeed = (speed == B9600);
     port->_catRX = [NSMutableData data];
     port->_fd = open(path.fileSystemRepresentation, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    if (port->_fd < 0) { SystemError(error, @"Opening port (close other radio applications)"); return nil; }
+    if (port->_fd < 0) {
+        // Busy means some program has the port open exclusively; say so without guessing which.
+        if (errno == EBUSY) Error(error, Lab599SerialIOError, @"The radio's serial port is already in use. Close other radio programs that use it. If none is running, switch to the Station screen and back, then try again.");
+        else SystemError(error, @"Opening port");
+        return nil;
+    }
     if (ioctl(port->_fd, TIOCEXCL) < 0) { SystemError(error, @"Obtaining exclusive serial access"); return nil; }
     struct termios settings;
     if (tcgetattr(port->_fd, &settings) < 0) { SystemError(error, @"Reading serial settings"); return nil; }

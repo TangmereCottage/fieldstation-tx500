@@ -211,6 +211,27 @@ int main(void) {
             [supervisor evaluate]; Spin();
         }
 
+        // A tool screen has the serial port to itself: the shared connection stays closed, whoever asks.
+        {
+            Check([core suspend:nil] && core.owner.length == 0, @"Entering a tool screen closes the shared connection");
+            core.exclusiveToolActive = YES;
+            NSMutableArray<NSString *> *refused = [NSMutableArray array];
+            core.exclusiveRefusal = ^(NSString *owner) { [refused addObject:owner]; };
+            NSUInteger opened = opens;
+            NSError *refusal = nil;
+            Check(![core selectOwner:@"Digital" port:cable error:&refusal] && refusal != nil && opens == opened && core.owner.length == 0,
+                  @"A station asking for the port behind a tool screen is refused and nothing is opened");
+            Check(refused.count == 1 && [refused[0] isEqual:@"Digital"], @"The refusal names who asked");
+            Check(![core send:@"MD6;" owner:@"Digital" error:nil] && [core query:@"FA;" error:nil] == nil && opens == opened, @"Commands and reads do not open it either");
+            Check(![core reopenTransportIfIdle] && opens == opened, @"Nor does the reconnect after silence");
+            [supervisor evaluate];
+            Check(supervisor.state == TX500LinkPaused && opens == opened, @"The supervisor reports the pause and leaves the port alone");
+            core.exclusiveToolActive = NO; core.exclusiveRefusal = nil;
+            Check([core selectOwner:@"Station" port:cable error:nil] && opens == opened + 1, @"Back on an operating screen the connection opens again");
+            [supervisor evaluate]; Spin();
+            Check(supervisor.state == TX500LinkConnected, @"and the radio answers");
+        }
+
         // The cable is pulled.
         ports = @[headset];
         [supervisor evaluate]; Spin();

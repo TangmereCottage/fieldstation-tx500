@@ -302,6 +302,7 @@ static void dumpViewTree(NSView *v, int depth, NSMutableString *outStr) {
 @property(nonatomic, strong) TX500ConnectionSupervisor *connectionSupervisor;
 @property(nonatomic, strong) TX500StationCheckWindowController *stationCheckController;
 @property(nonatomic, copy) NSString *lastAdoptedRadioAudioUID;
+@property(nonatomic, strong) NSMutableSet<NSString *> *exclusiveRefusalsLogged; // per visit to a tool screen
 @property(nonatomic, strong) TX500WinlinkController *winlinkController;
 @property(nonatomic, strong) NSMenuItem *rigControlMenuItem;
 @property(nonatomic, strong) TX500StationController *stationController;
@@ -1400,6 +1401,17 @@ static NSInteger CWReceiveMode(NSString *command) {
     // Watches the cable, the radio and its sound device, and says in one place what is missing.
     self.connectionSupervisor=[[TX500ConnectionSupervisor alloc] initWithCore:self.stationCore];
     self.connectionSupervisor.logHandler=^(NSString *message) { [weakSelf appendLog:message]; };
+    // Something asked for the shared connection while a tool screen has the port: refused by the
+    // core; named here once per visit, so a station that keeps asking can be found and fixed.
+    self.exclusiveRefusalsLogged=[NSMutableSet set];
+    self.stationCore.exclusiveRefusal=^(NSString *owner) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSString *who=owner.length ? owner : @"A screen";
+            if([weakSelf.exclusiveRefusalsLogged containsObject:who]) return;
+            [weakSelf.exclusiveRefusalsLogged addObject:who];
+            [weakSelf appendLog:[NSString stringWithFormat:@"%@ asked for the radio connection while a tool screen has the port; the port stays with the tool.",who]];
+        });
+    };
     // A sound chip that sits on USB without starting is asked to start again; see TX500USBSoundChip.
     self.connectionSupervisor.soundChipLocator=^uint32_t(NSString *port) { return [TX500USBSoundChip locationOfSoundChipBesideSerialPort:port]; };
     self.connectionSupervisor.soundChipRestarter=^BOOL(NSString *port) { return [TX500USBSoundChip restartSoundChipBesideSerialPort:port]; };
@@ -2667,9 +2679,17 @@ static NSInteger CWReceiveMode(NSString *command) {
         [self.ft8StationController stopStation];
         if(!cwStopped) [self.cwStationController stopStation]; // once: it may have run just above
     }
+    // A tool screen opens the serial port by itself. From here until an operating screen is
+    // chosen, the shared connection refuses to open, whichever station asks (a station still
+    // running behind the tool screen would otherwise take the port back and the tool would find
+    // it busy). Set before the handoff, so nothing slips in between closing and refusing.
+    BOOL wasExclusive=self.stationCore.exclusiveToolActive;
+    self.stationCore.exclusiveToolActive=exclusive;
+    [self.exclusiveRefusalsLogged removeAllObjects];
     // A radio that did not confirm RX keeps its owner and its port, and the screen stays.
     NSError *handoffError=nil;
     if(![self.stationCore handoffToOwner:desired port:[self currentStationPort] releaseFirst:releaseFirst closePort:exclusive error:&handoffError]) {
+        self.stationCore.exclusiveToolActive=wasExclusive;
         // CW Station was stopped above (decoder, Practice / Sim): say so when it is the screen that stays.
         NSInteger onScreen=[self operationOnScreen];
         NSString *cwNote=(onScreen==10 && (cwStopped || releaseFirst)) ? @" CW Station was stopped: press START DECODER again." : @"";
