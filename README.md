@@ -4,7 +4,7 @@ Station software for the Lab599 TX-500 and TX-500MP on the Mac: plug in the radi
 
 Field Station is an independent continuation of [Lab599 Utility](https://github.com/fact0real/Lab599-Utility) by EP2AES (factoreal), under the same GNU GPL version 3. His work is the foundation for everything here, and most of the code is still his.
 
-> **The rename is in progress.** The app now builds as `Field Station.app`. This repository is still called `Lab599-Utility`, and the app still keeps its settings and files where Lab599 Utility kept them (`~/Library/Application Support/Lab599 Utility`), so an existing setup carries on unchanged. Both will move to the new name. If you have an older `Lab599 Utility.app` in `/Applications` from this project, delete it once the new one runs: the two are the same program under two names.
+> **The rename is nearly done.** The app builds as `Field Station.app` and this repository is `fieldstation-tx500`; GitHub redirects its old address. The app still keeps its settings and files where Lab599 Utility kept them (`~/Library/Application Support/Lab599 Utility`), so an existing setup carries on unchanged. That will move to the new name too, with what is there copied across. If you have an older `Lab599 Utility.app` in `/Applications` from this project, delete it once the new one runs: the two are the same program under two names.
 
 ## What is different here
 
@@ -20,8 +20,8 @@ The only tools needed are Apple's free Command Line Tools (compiler, `git`, `cod
 
 ```sh
 xcode-select --install     # only if the tools are missing; it says so if they are already installed
-git clone https://github.com/TangmereCottage/Lab599-Utility.git
-cd Lab599-Utility
+git clone https://github.com/TangmereCottage/fieldstation-tx500.git
+cd fieldstation-tx500
 sh build-utility.sh        # compiles the app and installs it into /Applications
 ```
 
@@ -159,7 +159,7 @@ This is an independent community project, not an official Lab599 application. Th
 
 ## Project
 
-Independent software, not an official Lab599 product. This project: [TangmereCottage/Lab599-Utility](https://github.com/TangmereCottage/Lab599-Utility). It continues [fact0real/Lab599-Utility](https://github.com/fact0real/Lab599-Utility) by EP2AES ([blog](https://ep2aes.asis.sh/)), who wrote the original and is not responsible for the changes made here.
+Independent software, not an official Lab599 product. This project: [TangmereCottage/fieldstation-tx500](https://github.com/TangmereCottage/fieldstation-tx500). It continues [fact0real/Lab599-Utility](https://github.com/fact0real/Lab599-Utility) by EP2AES ([blog](https://ep2aes.asis.sh/)), who wrote the original and is not responsible for the changes made here.
 
 See [LICENSE](LICENSE) (GNU GPL version 3) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the bundled third-party components. Manufacturer executables and firmware files are not included in the release package.
 

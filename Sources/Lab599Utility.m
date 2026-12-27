@@ -3908,7 +3908,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         disclaimer.alignment = NSTextAlignmentCenter;
 
         // GitHub button
-        NSButton *gitBtn = [NSButton buttonWithTitle:@"Field Station on GitHub: https://github.com/TangmereCottage/Lab599-Utility"
+        NSButton *gitBtn = [NSButton buttonWithTitle:@"Field Station on GitHub: https://github.com/TangmereCottage/fieldstation-tx500"
                                               target:self
                                               action:@selector(openGitHubRepo:)];
         gitBtn.bezelStyle = NSBezelStyleInline;
@@ -3964,7 +3964,7 @@ static NSInteger CWReceiveMode(NSString *command) {
 
 - (void)openGitHubRepo:(id)sender {
     (void)sender;
-    NSURL *url = [NSURL URLWithString:@"https://github.com/TangmereCottage/Lab599-Utility"];
+    NSURL *url = [NSURL URLWithString:@"https://github.com/TangmereCottage/fieldstation-tx500"];
     [[NSWorkspace sharedWorkspace] openURL:url];
 }
 

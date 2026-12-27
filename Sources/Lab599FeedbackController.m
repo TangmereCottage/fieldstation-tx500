@@ -3,9 +3,9 @@
 
 static NSString * const kFeedbackCallsignKey = @"Lab599FeedbackCallsign";
 static NSString * const kFeedbackContactKey = @"Lab599FeedbackContact";
-static NSString * const kGitHubRepoURL = @"https://github.com/TangmereCottage/Lab599-Utility";
-static NSString * const kGitHubIssuesURL = @"https://github.com/TangmereCottage/Lab599-Utility/issues";
-static NSString * const kGitHubNewIssueURL = @"https://github.com/TangmereCottage/Lab599-Utility/issues/new";
+static NSString * const kGitHubRepoURL = @"https://github.com/TangmereCottage/fieldstation-tx500";
+static NSString * const kGitHubIssuesURL = @"https://github.com/TangmereCottage/fieldstation-tx500/issues";
+static NSString * const kGitHubNewIssueURL = @"https://github.com/TangmereCottage/fieldstation-tx500/issues/new";
 
 @interface Lab599FeedbackController () <NSTextFieldDelegate, NSTextViewDelegate>
 
@@ -268,7 +268,7 @@ static NSBox *CreateCardBox(void) {
     // =========================================================================
     // BOTTOM TOOLBAR & ACTION BUTTONS
     // =========================================================================
-    self.statusLabel = CreateLabel(@"Ready. Issues will be opened at github.com/TangmereCottage/Lab599-Utility, this project's own page", NO, 11, NSColor.secondaryLabelColor);
+    self.statusLabel = CreateLabel(@"Ready. Issues will be opened at github.com/TangmereCottage/fieldstation-tx500, this project's own page", NO, 11, NSColor.secondaryLabelColor);
 
     self.clearButton = [NSButton buttonWithTitle:@"Clear" target:self action:@selector(clearForm)];
     self.clearButton.translatesAutoresizingMaskIntoConstraints = NO;

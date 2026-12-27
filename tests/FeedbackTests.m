@@ -57,7 +57,7 @@ int main(void) {
         Check([issueURL.scheme isEqualToString:@"https"], @"URL scheme is https");
         Check([issueURL.host isEqualToString:@"github.com"], @"URL host is github.com");
         // Reports go to this project, not to the original author's.
-        Check([issueURL.path isEqualToString:@"/TangmereCottage/Lab599-Utility/issues/new"], @"URL path is /TangmereCottage/Lab599-Utility/issues/new");
+        Check([issueURL.path isEqualToString:@"/TangmereCottage/fieldstation-tx500/issues/new"], @"URL path is /TangmereCottage/fieldstation-tx500/issues/new");
         Check([issueURL.query containsString:@"title="], @"URL query contains title parameter");
         Check([issueURL.query containsString:@"labels="], @"URL query contains labels parameter");
         Check([issueURL.query containsString:@"bug"], @"URL query contains bug label for category Bug");
