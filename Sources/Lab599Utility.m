@@ -766,7 +766,7 @@ static NSInteger CWReceiveMode(NSString *command) {
     NSMenuItem *appItem = [NSMenuItem new];
     [menu addItem:appItem];
     NSMenu *appMenu = [NSMenu new];
-    NSMenuItem *aboutItem = [appMenu addItemWithTitle:@"About Lab599 Utility" action:@selector(showAboutWindow:) keyEquivalent:@""];
+    NSMenuItem *aboutItem = [appMenu addItemWithTitle:@"About Field Station" action:@selector(showAboutWindow:) keyEquivalent:@""];
     aboutItem.target = self;
     [appMenu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *prefsItem = [appMenu addItemWithTitle:@"Preferences…" action:@selector(showPreferencesWindow:) keyEquivalent:@","];
@@ -847,17 +847,18 @@ static NSInteger CWReceiveMode(NSString *command) {
     NSMenuItem *helpItem = [[NSMenuItem alloc] initWithTitle:@"Help" action:NULL keyEquivalent:@""];
     [menu addItem:helpItem];
     NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"Help"];
-    NSMenuItem *openHelp = [helpMenu addItemWithTitle:@"Lab599 Utility Help" action:@selector(selectHelpTab:) keyEquivalent:@"?"];
+    NSMenuItem *openHelp = [helpMenu addItemWithTitle:@"Field Station Help" action:@selector(selectHelpTab:) keyEquivalent:@"?"];
     NSMenuItem *stationCheckItem = [helpMenu addItemWithTitle:@"Station Check…" action:@selector(showStationCheck:) keyEquivalent:@"k"];
     stationCheckItem.target = self;
     openHelp.target = self;
     [helpMenu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *helpAbout = [helpMenu addItemWithTitle:@"About Lab599 Utility" action:@selector(showAboutWindow:) keyEquivalent:@""];
+    NSMenuItem *helpAbout = [helpMenu addItemWithTitle:@"About Field Station" action:@selector(showAboutWindow:) keyEquivalent:@""];
     helpAbout.target = self;
     [helpMenu addItem:[NSMenuItem separatorItem]];
     [helpMenu addItemWithTitle:@"Send Feedback & Report Issue..." action:@selector(selectFeedbackTab:) keyEquivalent:@""];
     [helpMenu addItemWithTitle:@"Official Lab599 Downloads Website" action:@selector(openLab599Website:) keyEquivalent:@""];
-    [helpMenu addItemWithTitle:@"GitHub Project (EP2AES)" action:@selector(openGitHubRepo:) keyEquivalent:@""];
+    [helpMenu addItemWithTitle:@"Field Station on GitHub" action:@selector(openGitHubRepo:) keyEquivalent:@""];
+    [helpMenu addItemWithTitle:@"Original Project by EP2AES" action:@selector(openOriginalProject:) keyEquivalent:@""];
     helpItem.submenu = helpMenu;
 
     NSApp.mainMenu = menu;
@@ -3816,10 +3817,10 @@ static NSInteger CWReceiveMode(NSString *command) {
 - (void)showAboutWindow:(id)sender {
     (void)sender;
     if (!self.aboutWindow) {
-        self.aboutWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 540)
+        self.aboutWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 575)
             styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
             backing:NSBackingStoreBuffered defer:NO];
-        self.aboutWindow.title = @"About Lab599 Utility";
+        self.aboutWindow.title = @"About Field Station";
         self.aboutWindow.releasedWhenClosed = NO;
         [self.aboutWindow center];
 
@@ -3838,7 +3839,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         [iconView.heightAnchor constraintEqualToConstant:72].active = YES;
 
         // Information text
-        NSTextField *appName = [self label:@"Lab599 Utility"];
+        NSTextField *appName = [self label:@"Field Station"];
         appName.font = [NSFont systemFontOfSize:20 weight:NSFontWeightBold];
 
         NSString *infoVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"2.8";
@@ -3851,10 +3852,12 @@ static NSInteger CWReceiveMode(NSString *command) {
         hwLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
         hwLabel.textColor = [NSColor colorWithCalibratedRed:0.12 green:0.50 blue:0.90 alpha:1.0];
 
-        NSTextField *authorLabel = [self label:@"Developed by EP2AES (factoreal)"];
+        NSTextField *authorLabel = [self label:@"Based on Lab599 Utility, developed by EP2AES (factoreal)"];
         authorLabel.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
 
-        NSTextField *callsignLabel = [self label:@"Ham Radio Callsign: EP2AES  •  Email: EP2AES@asis.sh"];
+        // The original author is credited, not given as a contact: questions about
+        // this build belong on this project's page, not in his inbox.
+        NSTextField *callsignLabel = [self label:@"An independent continuation under the GNU GPL v3. Report problems on GitHub."];
         callsignLabel.textColor = NSColor.secondaryLabelColor;
         callsignLabel.font = [NSFont systemFontOfSize:11];
 
@@ -3905,11 +3908,17 @@ static NSInteger CWReceiveMode(NSString *command) {
         disclaimer.alignment = NSTextAlignmentCenter;
 
         // GitHub button
-        NSButton *gitBtn = [NSButton buttonWithTitle:@"View on GitHub: https://github.com/fact0real/Lab599-Utility"
+        NSButton *gitBtn = [NSButton buttonWithTitle:@"Field Station on GitHub: https://github.com/TangmereCottage/Lab599-Utility"
                                               target:self
                                               action:@selector(openGitHubRepo:)];
         gitBtn.bezelStyle = NSBezelStyleInline;
         gitBtn.focusRingType = NSFocusRingTypeNone;
+
+        NSButton *originalBtn = [NSButton buttonWithTitle:@"Original project by EP2AES: https://github.com/fact0real/Lab599-Utility"
+                                                   target:self
+                                                   action:@selector(openOriginalProject:)];
+        originalBtn.bezelStyle = NSBezelStyleInline;
+        originalBtn.focusRingType = NSFocusRingTypeNone;
 
         NSButton *webBtn = [NSButton buttonWithTitle:@"Official Lab599 Website: https://lab599.com"
                                               target:self
@@ -3924,7 +3933,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         self.aboutWindow.initialFirstResponder = closeBtn;
 
         NSStackView *aboutStack = [NSStackView stackViewWithViews:@[
-            iconView, appName, appVer, hwLabel, authorLabel, callsignLabel, featuresBox, disclaimer, gitBtn, webBtn, closeBtn
+            iconView, appName, appVer, hwLabel, authorLabel, callsignLabel, featuresBox, disclaimer, gitBtn, originalBtn, webBtn, closeBtn
         ]];
         aboutStack.translatesAutoresizingMaskIntoConstraints = NO;
         aboutStack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -3954,6 +3963,12 @@ static NSInteger CWReceiveMode(NSString *command) {
 }
 
 - (void)openGitHubRepo:(id)sender {
+    (void)sender;
+    NSURL *url = [NSURL URLWithString:@"https://github.com/TangmereCottage/Lab599-Utility"];
+    [[NSWorkspace sharedWorkspace] openURL:url];
+}
+
+- (void)openOriginalProject:(id)sender {
     (void)sender;
     NSURL *url = [NSURL URLWithString:@"https://github.com/fact0real/Lab599-Utility"];
     [[NSWorkspace sharedWorkspace] openURL:url];

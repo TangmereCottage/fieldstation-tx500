@@ -56,7 +56,8 @@ int main(void) {
         Check(issueURL != nil, @"GitHub Issue URL generated");
         Check([issueURL.scheme isEqualToString:@"https"], @"URL scheme is https");
         Check([issueURL.host isEqualToString:@"github.com"], @"URL host is github.com");
-        Check([issueURL.path isEqualToString:@"/fact0real/Lab599-Utility/issues/new"], @"URL path is /fact0real/Lab599-Utility/issues/new");
+        // Reports go to this project, not to the original author's.
+        Check([issueURL.path isEqualToString:@"/TangmereCottage/Lab599-Utility/issues/new"], @"URL path is /TangmereCottage/Lab599-Utility/issues/new");
         Check([issueURL.query containsString:@"title="], @"URL query contains title parameter");
         Check([issueURL.query containsString:@"labels="], @"URL query contains labels parameter");
         Check([issueURL.query containsString:@"bug"], @"URL query contains bug label for category Bug");
