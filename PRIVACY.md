@@ -43,11 +43,6 @@ Credentials use the existing macOS Keychain store. This change adds no telemetry
 
 ## Application update checks
 
-Sparkle checks are off by default. Explicit checks, or optional automatic checks
-selected in Settings → Application Updates, contact lab599-utility.asis.sh for the
-signed project appcast and approved downloads under /releases/. The User-Agent
-identifies the application/version. No operator callsign, locator, logbook or
-cloud credentials are sent. Sparkle system profiling is disabled. Download and
-installation are user-controlled; feeds and archives must be signed.
+There are none. The app has no updater and contacts no server to look for new versions.
 
 FT8 and Live Audio require an explicitly selected receive input. A disconnected UID is preserved and fails closed; the system default and heuristic USB suggestions no longer open an unselected input. Starting a built-in input requires a separate confirmation because it hears the room. Test mode refuses that input without opening it.

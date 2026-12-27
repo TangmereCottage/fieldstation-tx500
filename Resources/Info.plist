@@ -30,28 +30,6 @@
 	<string>Developed by EP2AES (factoreal)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Lab599 Utility uses audio input to decode radio signals, record your voice messages, monitor received audio, and send live microphone replies when you choose to transmit. Voice recordings remain on this Mac.</string>
-	<key>SUAllowsAutomaticUpdates</key>
-	<false/>
-	<key>SUAutomaticallyUpdate</key>
-	<false/>
-	<key>SUEnableAutomaticChecks</key>
-	<false/>
-	<key>SUEnableJavaScript</key>
-	<false/>
-	<key>SUEnableSystemProfiling</key>
-	<false/>
-	<key>SUFeedURL</key>
-	<string>https://lab599-utility.asis.sh/updates/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>py9U49bfWNSNadG1WIAYbIzvCUjWaxnS4oGeVN2Nzok=</string>
-	<key>SURequireSignedFeed</key>
-	<true/>
-	<key>SUScheduledCheckInterval</key>
-	<integer>86400</integer>
-	<key>SUSignedFeedFailureExpirationInterval</key>
-	<integer>0</integer>
-	<key>SUVerifyUpdateBeforeExtraction</key>
-	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

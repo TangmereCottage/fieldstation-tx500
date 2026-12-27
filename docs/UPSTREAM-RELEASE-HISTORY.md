@@ -7,7 +7,7 @@ These are the download instructions and release notes of [Lab599 Utility](https:
 [Download v2.304](https://lab599-utility.asis.sh/releases/Lab599-Utility-2.304.zip) · [Release notes](../RELEASE-NOTES-2.304.md) · [Illustrated guide](../Resources/Help/index.html) · [Report an issue](https://github.com/fact0real/Lab599-Utility/issues/new)
 
 Version 2.291 bootstraps signed in-app updates from lab599-utility.asis.sh. Users
-of 2.285 must install this version manually once. See [application updates](APP-UPDATES.md).
+of 2.285 must install this version manually once. See the original project's application-update notes.
 
 ## Included since v2.290 (Build 296)
 

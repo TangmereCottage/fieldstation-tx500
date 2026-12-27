@@ -52,7 +52,7 @@ build/
 validation/
 .build/
 
-# Pinned upstream update runtime (scripts/prepare-sparkle.sh restores it).
+# Left over from the removed updater; nothing fetches it any more.
 Vendor/Sparkle/
 
 # Scratch output from diagnostics (sample, vmmap, heap); never part of the source

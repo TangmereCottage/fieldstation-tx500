@@ -84,15 +84,7 @@ The app does not read cloud credentials just to open its main window or the Stat
 
 ## Application updates
 
-**In this project, leave automatic update checks off.** The updater described below is the original project's and still looks at its server. An update from there would replace this app with the original, without the changes made here. Checks are off unless you turn them on. The updater will be removed when the rename is done.
-
-Use the Settings → Application Updates → **Check for App Updates…**, under **Settings → Application Updates…** for manual, six-hourly, daily or weekly checks. Automatic checks are
-optional and off initially; installation always needs an explicit decision and
-an idle radio. Signed feeds and archives are required. This updates the Mac
-application, not radio firmware. The first upgrade from 2.285 is manual.
-The signed product-server feed delivers reviewed releases; v2.291 establishes
-the updater for users upgrading manually from v2.285.
-See [application update setup and release procedure](docs/APP-UPDATES.md).
+The app does not update itself and does not check for updates. To get a newer version, pull the source and build it again (`git pull`, then `sh build-utility.sh`). The original project's updater, which fetched that project's own builds from its server, has been removed here.
 
 ## Use
 
