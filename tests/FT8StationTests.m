@@ -994,6 +994,61 @@ int main(int argc, const char * argv[]) {
         [autoEng stopAutoCQ];
         NSLog(@"PASS: CQ repeats on a fixed parity and counts actual keyed transmissions.");
 
+        // An unanswered call is one that was sent. A QSO begun too late for its
+        // slot has not called anyone yet, and must not use up an attempt.
+        [autoEng abortQSO];
+        NSInteger savedMaxReplyAttempts = autoEng.maxReplyAttempts;
+        autoEng.maxReplyAttempts = 2;
+        TX500FT8Message *lateCQ = [TX500FT8Message messageWithRawText:@"CQ K1ABC FN42" freqHz:900 snrDb:-8 dt:0.1
+                                                              myCall:@"EP2AES" myGrid:@"KM35"];
+        [autoEng engageStation:lateCQ];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"K1ABC"], @"Engaged K1ABC for the attempt-counting test");
+        [autoEng processDecodedSlot:@[] parity:0];
+        [autoEng processDecodedSlot:@[] parity:1];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"K1ABC"], @"Slots in which nothing of ours was sent use up no attempts");
+        [autoEng noteTransmittedText:audioEng.queuedTxMessage];
+        [autoEng processDecodedSlot:@[] parity:0];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"K1ABC"], @"After one sent call of two allowed, the station is still being called");
+        [autoEng noteTransmittedText:audioEng.queuedTxMessage];
+        [autoEng processDecodedSlot:@[] parity:0];
+        AssertTrue(autoEng.activeDXCall.length == 0 && autoEng.qsoPhase == TX500FT8QSOPhaseIdle, @"After the second sent call goes unanswered, the QSO is given up");
+
+        // Nothing sent for four slots (transmit not enabled, say): the QSO is dropped
+        // without waiting for ever, and not before the fourth.
+        TX500FT8Message *silentCQ = [TX500FT8Message messageWithRawText:@"CQ W2XYZ FN20" freqHz:1300 snrDb:-9 dt:0.1
+                                                                myCall:@"EP2AES" myGrid:@"KM35"];
+        [autoEng engageStation:silentCQ];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"W2XYZ"], @"Engaged W2XYZ for the nothing-sent test");
+        for (int slot = 0; slot < 3; slot++) [autoEng processDecodedSlot:@[] parity:slot % 2];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"W2XYZ"], @"Three slots with nothing sent: still waiting to call");
+        [autoEng processDecodedSlot:@[] parity:1];
+        AssertTrue(autoEng.activeDXCall.length == 0 && autoEng.qsoPhase == TX500FT8QSOPhaseIdle, @"Four slots with nothing sent: the QSO is dropped");
+        autoEng.maxReplyAttempts = savedMaxReplyAttempts;
+        [audioEng disarmTransmit];
+        NSLog(@"PASS: unanswered calls are counted only when sent, and a QSO that never transmits is dropped after four slots.");
+
+        // Replies to a non-standard callsign arrive with it in angle brackets, a
+        // hash the decoder has resolved. They are still replies to this station.
+        TX500FT8Message *hashedAnswer = [TX500FT8Message messageWithRawText:@"<K1ABC/AG> W9XYZ" freqHz:1200 snrDb:-7 dt:0.1
+                                                                    myCall:@"K1ABC/AG" myGrid:@"CM87"];
+        AssertTrue(hashedAnswer.isDirectedToMe && [hashedAnswer.callerCall isEqualToString:@"W9XYZ"] &&
+                   hashedAnswer.messageType == TX500FT8MessageTypeReplyGrid,
+                   @"An answer to a non-standard callsign's CQ is read as a call to this station");
+        TX500FT8Message *hashedReport = [TX500FT8Message messageWithRawText:@"<K1ABC/AG> W9XYZ R-07" freqHz:1200 snrDb:-7 dt:0.1
+                                                                    myCall:@"K1ABC/AG" myGrid:@"CM87"];
+        AssertTrue(hashedReport.isDirectedToMe && hashedReport.messageType == TX500FT8MessageTypeRogerReport &&
+                   [hashedReport.snrReport isEqualToString:@"-07"],
+                   @"A roger-report to a non-standard callsign is read as addressed to this station");
+        TX500FT8Message *hashedSignoff = [TX500FT8Message messageWithRawText:@"K1ABC/AG <W9XYZ> 73" freqHz:1200 snrDb:-7 dt:0.1
+                                                                     myCall:@"K1ABC/AG" myGrid:@"CM87"];
+        AssertTrue(hashedSignoff.isDirectedToMe && [hashedSignoff.callerCall isEqualToString:@"W9XYZ"] &&
+                   hashedSignoff.messageType == TX500FT8MessageType73,
+                   @"A 73 sent in the non-standard form is read as addressed to this station");
+        TX500FT8Message *unreadable = [TX500FT8Message messageWithRawText:@"<...> W9XYZ -07" freqHz:1200 snrDb:-7 dt:0.1
+                                                                  myCall:@"K1ABC/AG" myGrid:@"CM87"];
+        AssertTrue(!unreadable.isDirectedToMe, @"A hash nobody could resolve is not taken as a call to this station");
+        NSLog(@"PASS: replies to a non-standard callsign are recognised as addressed to this station.");
+
         TX500FT8AudioEngine *cycleEngine = [TX500FT8AudioEngine new];
         cycleEngine.isSimulationMode = YES;
         __block NSInteger cqBursts = 0;

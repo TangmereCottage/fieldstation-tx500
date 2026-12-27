@@ -13,6 +13,7 @@
 #include <common/monitor.h>
 #include <common/wave.h>
 
+#include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -52,6 +53,12 @@ static bool g_callsign_cache_ready;
 // ft8_lib's hash callbacks have no context pointer. Hold this lock over the
 // entire decode so callbacks and cache ageing cannot race across callers.
 static pthread_mutex_t g_decode_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// This station's own callsign. A station answering a non-standard callsign
+// (K1ABC/AG) sends it as a hash, and a hash is read only by a receiver that
+// knows the callsign already. Nobody else will ever teach the cache our own
+// callsign, and entries age out, so it is put back before every decode.
+static char g_own_callsign[12];
 
 static void hashtable_init(void) {
     g_callsign_cache_count = 0;
@@ -235,6 +242,14 @@ int ft8808_decode_samples(const float* samples,
     pthread_mutex_lock(&g_decode_mutex);
     if (!g_callsign_cache_ready) hashtable_init();
     else hashtable_cleanup();
+    if (g_own_callsign[0]) {
+        // Packing a CQ from the callsign makes ft8_lib compute its hash and hand
+        // it to the cache, by the same arithmetic the decoder will look it up with.
+        char own_cq[16];
+        ftx_message_t unused;
+        snprintf(own_cq, sizeof(own_cq), "CQ %s", g_own_callsign);
+        (void)ftx_message_encode(&unused, &g_hash_if, own_cq);
+    }
 
     monitor_config_t mon_cfg = {
         .f_min       = 200,
@@ -363,6 +378,20 @@ int ft8808_decode_wav(const char* path,
 #define FT8808_GFSK_K 5.336446f // == pi * sqrt(2 / log(2))
 #define FT8_SYMBOL_BT 2.0f
 #define FT4_SYMBOL_BT 1.0f
+
+void ft8808_set_own_callsign(const char* callsign) {
+    pthread_mutex_lock(&g_decode_mutex);
+    size_t length = callsign ? strlen(callsign) : 0;
+    if (length >= 3 && length < sizeof(g_own_callsign)) {
+        for (size_t i = 0; i <= length; ++i) {
+            char c = callsign[i];
+            g_own_callsign[i] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+        }
+    } else {
+        g_own_callsign[0] = '\0';
+    }
+    pthread_mutex_unlock(&g_decode_mutex);
+}
 
 int ft8808_encode_message(const char* text, ft8808_protocol_t protocol,
                           unsigned char* tones_out, int max_tones) {

@@ -1028,6 +1028,8 @@ static OSStatus FT8AudioHardwareDevicesListener(AudioObjectID inObjectID,
 
     dispatch_async(TX500FT8DecodeQueue(), ^{
         tx500_ft8_decoded_t results[100];
+        // A reply to a callsign like K1ABC/AG carries it as a hash: the decoder must know it.
+        tx500_ft8_set_own_callsign([myCall stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].UTF8String);
         int numDecoded = tx500_ft8_decode_samples(snapshot, sampleCount, FT8_SAMPLE_RATE,
                                                   proto, results, 100);
         free(snapshot);

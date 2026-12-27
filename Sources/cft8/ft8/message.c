@@ -113,6 +113,26 @@ ftx_message_type_t ftx_message_get_type(const ftx_message_t* msg)
     }
 }
 
+/// True if the callsign fits a standard message as itself: a base call, alone or with /P or /R.
+static bool is_standard_callsign(const char* callsign)
+{
+    int length = (int)strlen(callsign);
+    if (ends_with(callsign, "/P") || ends_with(callsign, "/R"))
+        length -= 2;
+    return (length >= 3) && (pack_basecall(callsign, length) >= 0);
+}
+
+/// True for the third word of a message that a type 4 (non-standard callsign) message can
+/// stand in for: nothing, a four-character grid (which type 4 leaves out), RRR, RR73 or 73.
+/// A signal report is not one: reports exist only in the standard message.
+static bool fits_nonstd_message(const char* extra)
+{
+    if (extra[0] == '\0' || equals(extra, "RRR") || equals(extra, "RR73") || equals(extra, "73"))
+        return true;
+    return strlen(extra) == 4 && extra[0] >= 'A' && extra[0] <= 'R' && extra[1] >= 'A' && extra[1] <= 'R'
+        && extra[2] >= '0' && extra[2] <= '9' && extra[3] >= '0' && extra[3] <= '9';
+}
+
 ftx_message_rc_t ftx_message_encode(ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, const char* message_text)
 {
     char call_to[12];
@@ -171,6 +191,24 @@ ftx_message_rc_t ftx_message_encode(ftx_message_t* msg, ftx_callsign_hash_interf
     ftx_message_rc_t rc;
     if (!parse_position[0]) {
         // up to 3 tokens with no leftovers
+
+        // Field Station: a sender whose own callsign is not a standard one (K1ABC/AG,
+        // PJ4/K1ABC) must put it on the air in full when it calls a station, signs off or
+        // says 73. That is a type 4 message, with the other station's callsign as a
+        // 12-bit hash: "<W9XYZ> PJ4/K1ABC", as WSJT-X sends it. The standard encoding
+        // below would accept the same words and send the sender's callsign as a 22-bit
+        // hash instead, which no receiver can read unless it has already seen that
+        // callsign in full: the station called cannot tell who is calling. Reports
+        // (-10, R-10) have no type 4 form and stay standard, hash and all, which works
+        // once the first message has introduced the callsign.
+        if (!equals(call_to, "CQ") && !starts_with(call_to, "CQ ") && fits_nonstd_message(extra)
+            && is_standard_callsign(call_to) && !is_standard_callsign(call_de))
+        {
+            rc = ftx_message_encode_nonstd(msg, hash_if, call_to, call_de, extra);
+            if (rc == FTX_MESSAGE_RC_OK)
+                return rc;
+        }
+
         rc = ftx_message_encode_std(msg, hash_if, call_to, call_de, extra);
         if (rc == FTX_MESSAGE_RC_OK)
             return rc;

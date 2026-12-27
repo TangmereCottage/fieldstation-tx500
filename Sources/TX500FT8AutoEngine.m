@@ -18,6 +18,11 @@
     NSMutableSet<NSString *> *_internalWorkedCalls;
     NSMutableSet<NSString *> *_internalWorkedGrids;
     NSInteger _txRetryCount;
+    // A call counts as unanswered only if it was actually sent. These track
+    // whether anything has been keyed since the last count, and how many
+    // receive slots have passed with nothing keyed at all.
+    BOOL _keyedSinceLastCount;
+    NSInteger _slotsWithoutKeying;
     BOOL _qsoStartedByAutoHunter;
     BOOL _resumeCQAfterCurrentQSO;
     BOOL _resumeCQWhenRadioReturnsToRX;
@@ -83,7 +88,7 @@
 
         // Total keyed transmissions before giving up (initial + retries).
         NSInteger savedAttempts = [[NSUserDefaults standardUserDefaults] integerForKey:@"TX500_MaxReplyAttempts"];
-        _maxReplyAttempts = (savedAttempts >= 1 && savedAttempts <= 9) ? savedAttempts : 3;
+        _maxReplyAttempts = (savedAttempts >= 1 && savedAttempts <= 9) ? savedAttempts : 5;
     }
     return self;
 }
@@ -178,6 +183,8 @@
 }
 
 - (void)noteTransmittedText:(NSString *)text {
+    _keyedSinceLastCount = YES;
+    _slotsWithoutKeying = 0;
     NSString *normalized = [[text ?: @"" uppercaseString]
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSString *completion = [[_pendingCompletionText ?: @"" uppercaseString]
@@ -305,6 +312,8 @@
     self.sentReport = [NSString stringWithFormat:@"%+03d", (int)roundf(caller.snrDb)];
     self.rcvdReport = (caller.snrReport.length > 0) ? caller.snrReport : @"-10";
     _txRetryCount = 0;
+    _keyedSinceLastCount = NO;
+    _slotsWithoutKeying = 0;
     _qsoStartedByAutoHunter = NO;
 
     // Align audio frequencies
@@ -386,6 +395,8 @@
     self.sentReport = [NSString stringWithFormat:@"%+03d", (int)roundf(target.snrDb)];
     self.rcvdReport = @"-10"; // Default until received
     _txRetryCount = 0;
+    _keyedSinceLastCount = NO;
+    _slotsWithoutKeying = 0;
     _qsoStartedByAutoHunter = automaticHunter;
     _resumeCQAfterCurrentQSO = NO;
     _pendingCompletionText = nil;
@@ -559,6 +570,8 @@
 
         if (dxMsg) {
             _txRetryCount = 0;
+            _keyedSinceLastCount = NO;
+            _slotsWithoutKeying = 0;
             // Target station replied to us!
             if (dxMsg.snrReport.length > 0) {
                 self.rcvdReport = dxMsg.snrReport;
@@ -627,8 +640,29 @@
                 return;
             }
         } else {
-            // Did not hear DX station this slot
-            _txRetryCount++;
+            // Did not hear DX station this slot. That is an unanswered call only
+            // if our call went out: a QSO started too late for its slot, or one
+            // the radio was not ready for, has not been tried yet.
+            BOOL counted = _keyedSinceLastCount;
+            if (counted) {
+                _txRetryCount++;
+                _keyedSinceLastCount = NO;
+            } else if (++_slotsWithoutKeying >= 4) {
+                // A minute with nothing sent: transmit is not enabled, or something
+                // is holding it. Stop waiting, and say so, without blaming the station.
+                if (self.logHandler) {
+                    self.logHandler([NSString stringWithFormat:@"[QSO] ⚠️ Nothing was transmitted to %@ in four slots. Check that ENABLE TX is on and the status line shows no fault. QSO dropped.",
+                                     self.activeDXCall]);
+                }
+                [self.audioEngine disarmTransmit];
+                self.qsoPhase = TX500FT8QSOPhaseIdle;
+                self.activeDXCall = @"";
+                self.activeDXGrid = @"";
+                _pendingCompletionText = nil;
+                _slotsWithoutKeying = 0;
+                [self notifyStatus];
+                return;
+            }
             if (_txRetryCount < self.maxReplyAttempts) {
                 NSInteger phaseStep = 0;
                 switch (self.qsoPhase) {
@@ -643,9 +677,11 @@
                     NSString *retryMsg = [TX500FT8Message messageForPhase:phaseStep myCall:myCall myGrid:myGrid dxCall:self.activeDXCall dxGrid:self.activeDXGrid myReport:self.sentReport rcvdReport:self.rcvdReport];
                     [self.audioEngine armTransmitWithText:retryMsg parity:nextParity];
                 }
-                if (self.logHandler) {
-                self.logHandler([NSString stringWithFormat:@"[QSO] No reply from %@; scheduling transmission %ld/%ld.",
+                if (self.logHandler && counted) {
+                    self.logHandler([NSString stringWithFormat:@"[QSO] No reply from %@; scheduling transmission %ld/%ld.",
                                      self.activeDXCall, (long)(_txRetryCount + 1), (long)self.maxReplyAttempts]);
+                } else if (self.logHandler && _slotsWithoutKeying == 1) {
+                    self.logHandler([NSString stringWithFormat:@"[QSO] The call to %@ has not gone out yet; it goes in the next slot of ours.", self.activeDXCall]);
                 }
             } else {
                 // Exceeded retry limit — protect radio duty cycle, abort and return to hunt

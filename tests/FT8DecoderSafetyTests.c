@@ -153,8 +153,11 @@ static void test_parallel_decodes(void) {
 }
 
 static void test_two_slot_hash(void) {
-    const char *messages[] = {"CQ PJ4/K1ABC", "EP2AES PJ4/K1ABC RR73"};
-    const char *expected[] = {"CQ PJ4/K1ABC", "EP2AES <PJ4/K1ABC> RR73"};
+    // The second message is a report, which FT8 sends with the non-standard
+    // callsign hashed. (A sign-off such as RR73 from that station now goes out
+    // with its callsign in full: see test_nonstandard_own_callsign.)
+    const char *messages[] = {"CQ PJ4/K1ABC", "EP2AES PJ4/K1ABC -05"};
+    const char *expected[] = {"CQ PJ4/K1ABC", "EP2AES <PJ4/K1ABC> -05"};
     hashtable_init();
     for (int slot = 0; slot < 2; ++slot) {
         unsigned char tones[FT8808_MAX_TONES];
@@ -178,6 +181,81 @@ static void test_two_slot_hash(void) {
     }
 }
 
+// Encodes a message as the app would send it, and returns what a receiver decodes.
+static const char *heard(const char *sent) {
+    static char text[40];
+    unsigned char tones[FT8808_MAX_TONES];
+    text[0] = '\0';
+    int n = ft8808_encode_message(sent, FT8808_PROTOCOL_FT8, tones, FT8808_MAX_TONES);
+    if (n != 79) return "(not encoded)";
+    float *samples = calloc(180000, sizeof(*samples));
+    check(samples != NULL, "slot buffer allocated");
+    check(ft8808_synthesize(tones, n, 1500.0f, FT8808_PROTOCOL_FT8, 12000, samples + 6000, 174000) > 0,
+          "FT8 audio synthesized");
+    ft8808_decoded_t out[10];
+    int decoded = ft8808_decode_samples(samples, 180000, 12000, FT8808_PROTOCOL_FT8, out, 10);
+    free(samples);
+    if (decoded < 1) return "(not decoded)";
+    snprintf(text, sizeof(text), "%s", out[0].text);
+    return text;
+}
+
+static void expect_heard(const char *sent, const char *expected, const char *what) {
+    const char *got = heard(sent);
+    if (strcmp(got, expected) != 0) {
+        fprintf(stderr, "FAIL: %s\n  sent      %s\n  expected  %s\n  decoded   %s\n", what, sent, expected, got);
+        exit(1);
+    }
+}
+
+// A station whose own callsign is not a standard one, such as K1ABC/AG (a
+// licensee waiting for an upgrade to appear in the FCC database), must still
+// be identifiable on the air, and must recognise the replies it gets.
+static void test_nonstandard_own_callsign(void) {
+    hashtable_init();
+    ft8808_set_own_callsign("k1abc/ag");
+
+    // The station we will call is heard first, so its callsign is known here.
+    expect_heard("CQ W9XYZ EN37", "CQ W9XYZ EN37", "a standard CQ is unchanged");
+    expect_heard("CQ K1ABC/AG CM87", "CQ K1ABC/AG", "our CQ carries our callsign in full, without the grid");
+
+    // Our side of a contact. The call, the sign-off and the 73 carry our
+    // callsign in full; before this they carried only a hash of it.
+    expect_heard("W9XYZ K1ABC/AG CM87", "<W9XYZ> K1ABC/AG", "our call to a station carries our callsign in full");
+    expect_heard("W9XYZ K1ABC/AG", "<W9XYZ> K1ABC/AG", "the same with no grid given");
+    expect_heard("W9XYZ K1ABC/AG -10", "W9XYZ <K1ABC/AG> -10", "a report stays a standard message");
+    expect_heard("W9XYZ K1ABC/AG R-10", "W9XYZ <K1ABC/AG> R-10", "a roger-report stays a standard message");
+    expect_heard("W9XYZ K1ABC/AG RR73", "<W9XYZ> K1ABC/AG RR73", "our RR73 carries our callsign in full");
+    expect_heard("W9XYZ K1ABC/AG 73", "<W9XYZ> K1ABC/AG 73", "our 73 carries our callsign in full");
+
+    // The other side, as WSJT-X sends it: our callsign arrives as a hash. Let
+    // more receive slots pass than the callsign cache remembers, to show that
+    // our own callsign is known without anyone having sent it.
+    float *silence = calloc(180000, sizeof(*silence));
+    check(silence != NULL, "silent slot allocated");
+    ft8808_decoded_t none[4];
+    for (int slot = 0; slot < CALLSIGN_MAX_AGE_DECODES + 3; ++slot)
+        (void)ft8808_decode_samples(silence, 180000, 12000, FT8808_PROTOCOL_FT8, none, 4);
+    free(silence);
+    expect_heard("K1ABC/AG W9XYZ", "<K1ABC/AG> W9XYZ", "an answer to our CQ is read as addressed to us");
+    expect_heard("K1ABC/AG W9XYZ -07", "<K1ABC/AG> W9XYZ -07", "a report to us is read as addressed to us");
+    expect_heard("K1ABC/AG W9XYZ R-07", "<K1ABC/AG> W9XYZ R-07", "a roger-report to us is read as addressed to us");
+
+    // Standard callsigns go out exactly as before.
+    expect_heard("W9XYZ K1ABC FN42", "W9XYZ K1ABC FN42", "a standard call is unchanged");
+    expect_heard("W9XYZ K1ABC/P RR73", "W9XYZ K1ABC/P RR73", "a /P callsign is still a standard one");
+    expect_heard("W9XYZ K1ABC 73", "W9XYZ K1ABC 73", "a standard 73 is unchanged");
+
+    // Without our callsign, the same answer cannot be read: this is what the app did before.
+    ft8808_set_own_callsign(NULL);
+    silence = calloc(180000, sizeof(*silence));
+    check(silence != NULL, "silent slot allocated");
+    for (int slot = 0; slot < CALLSIGN_MAX_AGE_DECODES + 3; ++slot)
+        (void)ft8808_decode_samples(silence, 180000, 12000, FT8808_PROTOCOL_FT8, none, 4);
+    free(silence);
+    expect_heard("K1ABC/AG W9XYZ -07", "<...> W9XYZ -07", "with no own callsign set, a hashed answer stays unread");
+}
+
 int main(void) {
     test_time_indices();
     test_callsign_cache();
@@ -185,6 +263,7 @@ int main(void) {
     test_malformed_wav();
     test_synthesis_bounds();
     test_two_slot_hash();
+    test_nonstandard_own_callsign();
     test_parallel_decodes();
     puts("FT8 decoder safety tests passed");
     return 0;

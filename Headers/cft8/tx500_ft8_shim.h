@@ -36,6 +36,12 @@ int ft8808_decode_samples(const float* samples,
                           ft8808_decoded_t* out,
                           int max_out);
 
+// Tell the decoder this station's own callsign (NULL or "" to clear it), so that a
+// reply addressed to its hash, as replies to a non-standard callsign such as
+// K1ABC/AG are, decodes as "<K1ABC/AG> W9XYZ" and not as "<...> W9XYZ".
+// It waits for a decode in progress to finish: call it from the decode queue.
+void ft8808_set_own_callsign(const char* callsign);
+
 // Convenience: load a 16-bit PCM WAV file and decode it.
 // Returns the number of messages decoded, or:
 //   -1 = failed to load the WAV file.
@@ -76,6 +82,7 @@ typedef ft8808_protocol_t tx500_ft8_protocol_t;
 typedef ft8808_decoded_t tx500_ft8_decoded_t;
 #define tx500_ft8_decode_samples ft8808_decode_samples
 #define tx500_ft8_decode_wav ft8808_decode_wav
+#define tx500_ft8_set_own_callsign ft8808_set_own_callsign
 #define tx500_ft8_encode_message ft8808_encode_message
 #define tx500_ft8_synthesize ft8808_synthesize
 

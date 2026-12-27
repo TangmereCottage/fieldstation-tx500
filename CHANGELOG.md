@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### FT8 with a callsign that is not a standard one
+
+- A station whose callsign carries a suffix FT8 has no room for, such as `K1ABC/AG` (required in the US between passing an upgrade exam and the upgrade appearing in the FCC database), now puts its callsign on the air in full when it calls another station, signs off and says 73. Before, a call to another station carried only a hash of the callsign, which no receiver could read: the station called could not tell who was calling, and nothing reached PSK Reporter. Ten calls on a busy 20 m band went unanswered that way before a CQ, which did carry the callsign, was heard by 85 stations in two minutes
+- Replies to such a callsign arrive with it as a hash. The decoder is now told this station's own callsign before every receive slot, so those replies are read as addressed to it
+- The exchange follows WSJT-X's for non-standard callsigns: `<W9XYZ> K1ABC/AG` to call, reports in the standard form, `<W9XYZ> K1ABC/AG RR73` and `73` to finish. The grid is not sent, because that message has no room for one. The page still shows these messages in their plain form
+- The encoder and decoder were run through the full exchange, message by message, on synthesized audio. No contact has been made with it on the air yet
+
+### FT8 calls that were counted but not sent
+
+- A call now counts as unanswered only if it was transmitted. A QSO started too late for its slot used to lose its first attempt before anything went out, so three attempts were two
+- The default is five transmissions per station, up from three. A QSO in which nothing is transmitted for four slots is dropped with a message saying so
+
 ## 1.0 (2026-12-27)
 
 The first version under the name Field Station. It continues Lab599 Utility by EP2AES from that project's v2.304; the original's own release notes are in [its repository](https://github.com/fact0real/Lab599-Utility) and summarised in [docs/history](docs/history/UPSTREAM-RELEASE-HISTORY.md).

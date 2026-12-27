@@ -4569,7 +4569,7 @@ static NSInteger CWReceiveMode(NSString *command) {
 
     // Max Reply Attempts
     NSInteger maxAttempts = [[NSUserDefaults standardUserDefaults] integerForKey:@"TX500_MaxReplyAttempts"];
-    if (maxAttempts < 1 || maxAttempts > 9) maxAttempts = 3;
+    if (maxAttempts < 1 || maxAttempts > 9) maxAttempts = 5;
     self.prefMaxReplyAttemptsField.stringValue = [NSString stringWithFormat:@"%ld", (long)maxAttempts];
 
 
