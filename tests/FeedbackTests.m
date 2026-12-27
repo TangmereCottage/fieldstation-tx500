@@ -28,7 +28,7 @@ int main(void) {
         // 1. Diagnostics generation
         ctrl.selectedPortProvider = ^NSString * { return @"/dev/cu.usbserial-TEST1234"; };
         [ctrl refreshDiagnostics];
-        Check([ctrl.diagnosticsView.string containsString:@"Lab599 Utility"], @"Diagnostics contains app name");
+        Check([ctrl.diagnosticsView.string containsString:@"Field Station"], @"Diagnostics contains app name");
         Check([ctrl.diagnosticsView.string containsString:@"/dev/cu.usbserial-TEST1234"], @"Diagnostics contains active port");
         printf("PASS: Diagnostics snapshot generation verified.\n");
 

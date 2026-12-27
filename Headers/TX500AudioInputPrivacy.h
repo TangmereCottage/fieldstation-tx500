@@ -55,10 +55,10 @@ static inline BOOL TX500EnsureMicrophoneAccess(NSError **error) {
     if(status==3) return YES; // AVAuthorizationStatusAuthorized
     if(status==0) { // AVAuthorizationStatusNotDetermined
         [capture requestAccessForMediaType:audio completionHandler:^(BOOL granted) { (void)granted; }];
-        if(error) *error=[NSError errorWithDomain:@"TX500AudioErrorDomain" code:5 userInfo:@{NSLocalizedDescriptionKey:@"macOS is asking whether Lab599 Utility may use the microphone, which is how it classifies the radio's audio input. Click Allow, then start again."}];
+        if(error) *error=[NSError errorWithDomain:@"TX500AudioErrorDomain" code:5 userInfo:@{NSLocalizedDescriptionKey:@"macOS is asking whether Field Station may use the microphone, which is how it classifies the radio's audio input. Click Allow, then start again."}];
         return NO;
     }
-    if(error) *error=[NSError errorWithDomain:@"TX500AudioErrorDomain" code:6 userInfo:@{NSLocalizedDescriptionKey:@"Microphone access is off for Lab599 Utility, so macOS will not deliver the radio's receive audio. Turn it on in System Settings \u2192 Privacy & Security \u2192 Microphone, then quit and reopen the app."}];
+    if(error) *error=[NSError errorWithDomain:@"TX500AudioErrorDomain" code:6 userInfo:@{NSLocalizedDescriptionKey:@"Microphone access is off for Field Station, so macOS will not deliver the radio's receive audio. Turn it on in System Settings \u2192 Privacy & Security \u2192 Microphone, then quit and reopen the app."}];
     return NO;
 }
 

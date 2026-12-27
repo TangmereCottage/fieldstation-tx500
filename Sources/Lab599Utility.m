@@ -698,7 +698,7 @@ static NSInteger CWReceiveMode(NSString *command) {
     [[NSFileManager defaultManager] createFileAtPath:self.digitalSessionLogURL.path contents:nil attributes:nil];
     self.digitalSessionLogHandle = [NSFileHandle fileHandleForWritingToURL:self.digitalSessionLogURL error:nil];
     self.digitalSessionStartedAt = NSDate.date;
-    NSString *header = [NSString stringWithFormat:@"Lab599 Utility Digital Diagnostic Session\nMode: %@\nStarted: %@\nPort: %@\n%@\n",
+    NSString *header = [NSString stringWithFormat:@"Field Station Digital Diagnostic Session\nMode: %@\nStarted: %@\nPort: %@\n%@\n",
                         mode, self.digitalSessionStartedAt, [self currentStationPort] ?: @"Unavailable",
                         @"────────────────────────────────────────────────────────"];
     [self.digitalSessionLogHandle writeData:[header dataUsingEncoding:NSUTF8StringEncoding]];
@@ -746,7 +746,7 @@ static NSInteger CWReceiveMode(NSString *command) {
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, defaultW, defaultH)
         styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"Lab599 Utility";
+    self.window.title = @"Field Station";
     self.window.delegate = self;
     self.window.minSize = NSMakeSize(MIN(780, MAX(580, screenRect.size.width - 24)), MIN(460, MAX(380, screenRect.size.height - 24)));
     [self.window setFrameAutosaveName:@"Lab599UtilityMainWindow"];
@@ -772,12 +772,12 @@ static NSInteger CWReceiveMode(NSString *command) {
     NSMenuItem *prefsItem = [appMenu addItemWithTitle:@"Preferences…" action:@selector(showPreferencesWindow:) keyEquivalent:@","];
     prefsItem.target = self;
     [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItemWithTitle:@"Hide Lab599 Utility" action:@selector(hide:) keyEquivalent:@"h"];
+    [appMenu addItemWithTitle:@"Hide Field Station" action:@selector(hide:) keyEquivalent:@"h"];
     NSMenuItem *hideOthers = [appMenu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
     hideOthers.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
     [appMenu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
     [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItemWithTitle:@"Quit Lab599 Utility" action:@selector(terminate:) keyEquivalent:@"q"];
+    [appMenu addItemWithTitle:@"Quit Field Station" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;
 
     NSMenuItem *fileItem = [NSMenuItem new];
@@ -926,9 +926,9 @@ static NSInteger CWReceiveMode(NSString *command) {
     brandIcon.image = brandIconPath ? [[NSImage alloc] initWithContentsOfFile:brandIconPath] : [NSImage imageNamed:NSImageNameApplicationIcon];
     brandIcon.imageScaling = NSImageScaleProportionallyUpOrDown;
     brandIcon.imageAlignment = NSImageAlignCenter;
-    [brandIcon setAccessibilityLabel:@"Lab599 Utility"];
+    [brandIcon setAccessibilityLabel:@"Field Station"];
 
-    NSTextField *brandTitle = [self label:@"LAB599 UTILITY"];
+    NSTextField *brandTitle = [self label:@"FIELD STATION"];
     brandTitle.font = [NSFont systemFontOfSize:13 weight:NSFontWeightBold];
     brandTitle.textColor = [NSColor labelColor];
 
@@ -1993,7 +1993,7 @@ static NSInteger CWReceiveMode(NSString *command) {
     self.ft8FillHeightConstraint = [self.ft8StationController.view.heightAnchor constraintEqualToAnchor:self.mainScrollView.contentView.heightAnchor constant:-68.0];
     self.ft8FillHeightConstraint.priority = NSLayoutPriorityDefaultHigh;
     self.ft8FillHeightConstraint.active = NO;
-    [self appendLog:[NSString stringWithFormat:@"Lab599 Utility %@ (Build %@) initialized.", appVer, appBuild]];
+    [self appendLog:[NSString stringWithFormat:@"Field Station %@ (Build %@) initialized.", appVer, appBuild]];
     [self appendLog:@"BL20 protocol engine ready: 57600 baud, 8N1, two-ACK header+payload cycle."];
     [self appendLog:@"TimeSync ready: 9600 baud, TM set/query with clock read-back verification."];
     [self refreshPorts:nil];
@@ -2715,13 +2715,13 @@ static NSInteger CWReceiveMode(NSString *command) {
             @14: @"Voice Keyer · Auto-CQ & Live Replies",
             @15: @"Station · Frequencies, Profiles & Controls",
             @16: @"DX Cluster · Discovery & Contact History",
-            @17: @"Help · Using Lab599 Utility",
+            @17: @"Help · Using Field Station",
             @18: @"SSTV · Receive Pictures (off by default)",
             @19: @"Radio Mod Studio · Guided Coverage Setup",
             @20: @"Winlink / VARA · Radio Email Modem"
         };
     });
-    self.sectionTitleLabel.stringValue = titles[@(operation)] ?: @"Lab599 Utility";
+    self.sectionTitleLabel.stringValue = titles[@(operation)] ?: @"Field Station";
 
     if (!isTelemetry && self.telemetryController.engine.isRunning) {
         [self.telemetryController stopMonitoring];
@@ -2897,7 +2897,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         self.statusLabel.stringValue = @"Select the transceiver's serial port and choose or download the firmware file.";
         [self refreshFirmwareGuide];
     } else if (isSync) {
-        self.instructions.stringValue = @"Turn the radio on normally with POWER. Lab599 Utility disciplines an internal continuous UTC clock using multi-source network time, calibrated holdover, and robust FT8 timing consensus when offline. Choose local time or UTC for the radio display; the host system clock is never stepped.";
+        self.instructions.stringValue = @"Turn the radio on normally with POWER. Field Station disciplines an internal continuous UTC clock using multi-source network time, calibrated holdover, and robust FT8 timing consensus when offline. Choose local time or UTC for the radio display; the host system clock is never stepped.";
         self.statusLabel.stringValue = @"Ready to synchronize the radio clock in normal operating mode.";
     } else if (isTelemetry) {
         self.instructions.stringValue = @"Live LAB599 CAT telemetry for the TX-500 family: raw power setting, meter dots, voltage, frequency and TX/RX state. Power Calibration compares manually recorded dots with an external wattmeter; it does not transmit.";
@@ -2973,7 +2973,7 @@ static NSInteger CWReceiveMode(NSString *command) {
     }
     [self refreshFirmwareActionAvailability];
     if (busy) {
-        self.activity = [NSProcessInfo.processInfo beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled) reason:@"Lab599 Utility radio operation"];
+        self.activity = [NSProcessInfo.processInfo beginActivityWithOptions:(NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled) reason:@"Field Station radio operation"];
     } else {
         if (self.activity) [NSProcessInfo.processInfo endActivity:self.activity];
         self.activity = nil; [self refreshPorts:nil];
@@ -3852,7 +3852,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         hwLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
         hwLabel.textColor = [NSColor colorWithCalibratedRed:0.12 green:0.50 blue:0.90 alpha:1.0];
 
-        NSTextField *authorLabel = [self label:@"Based on Lab599 Utility, developed by EP2AES (factoreal)"];
+        NSTextField *authorLabel = [self label:@"Based on Lab599 Utility 2.304, developed by EP2AES (factoreal)"];
         authorLabel.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
 
         // The original author is credited, not given as a contact: questions about
@@ -4282,7 +4282,7 @@ static NSInteger CWReceiveMode(NSString *command) {
                                                               target:nil action:nil];
         self.prefFamilyFleetCheckbox.font = [NSFont systemFontOfSize:12];
         self.prefFamilyFleetCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
-        NSTextField *familyFleetDesc = [NSTextField wrappingLabelWithString:@"Opt-in heartbeat every 15 seconds in iCloud Drive. Other family apps can see that Lab599 Utility is open; CAT and radio state remain unverified. This app does not accept remote radio commands."];
+        NSTextField *familyFleetDesc = [NSTextField wrappingLabelWithString:@"Opt-in heartbeat every 15 seconds in iCloud Drive. Other family apps can see that Field Station is open; CAT and radio state remain unverified. This app does not accept remote radio commands."];
         familyFleetDesc.font = [NSFont systemFontOfSize:11];
         familyFleetDesc.textColor = NSColor.tertiaryLabelColor;
         familyFleetDesc.translatesAutoresizingMaskIntoConstraints = NO;

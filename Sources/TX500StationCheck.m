@@ -57,7 +57,7 @@ static NSString *const kStationCheckAtLaunchKey = @"TX500_StationCheckAtLaunch";
         case 0: [items addObject:[self item:@"Microphone permission" status:TX500CheckAdvisory detail:@"Not asked yet"
                                         fix:@"macOS files the radio's audio under Microphone. It asks the first time you start listening: choose Allow."]]; break;
         case 1: case 2: [items addObject:[self item:@"Microphone permission" status:TX500CheckProblem detail:@"Denied"
-                                                fix:@"Open System Settings, Privacy & Security, Microphone, switch Lab599 Utility on, then quit and reopen the app. Without it the app hears silence."]]; break;
+                                                fix:@"Open System Settings, Privacy & Security, Microphone, switch Field Station on, then quit and reopen the app. Without it the app hears silence."]]; break;
         default: [items addObject:[self item:@"Microphone permission" status:TX500CheckNotChecked detail:@"Could not be read" fix:@""]]; break;
     }
 

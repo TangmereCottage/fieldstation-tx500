@@ -119,7 +119,7 @@ static NSInteger const Lab599FleetSchemaVersion = 1;
         @"deviceID": self.deviceID,
         @"deviceName": NSHost.currentHost.localizedName ?: @"Mac Station",
         @"applicationID": @"lab599-utility",
-        @"applicationName": @"Lab599 Utility",
+        @"applicationName": @"Field Station",
         @"applicationVersion": [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown",
         @"applicationBuild": [bundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"unknown",
         @"radioModel": model,
@@ -168,7 +168,7 @@ static NSInteger const Lab599FleetSchemaVersion = 1;
             @"command": command,
             @"completedAt": [self.dateFormatter stringFromDate:NSDate.date],
             @"accepted": @(isStatusRequest),
-            @"summary": isStatusRequest ? @"Lab599 Utility is running · CAT status unverified." : @"This application does not accept remote radio or automation commands."
+            @"summary": isStatusRequest ? @"Field Station is running · CAT status unverified." : @"This application does not accept remote radio or automation commands."
         };
         NSData *responseData = [NSJSONSerialization dataWithJSONObject:response options:NSJSONWritingSortedKeys error:nil];
         if (responseData && [responseData writeToURL:resultURL options:NSDataWritingAtomic error:nil]) {

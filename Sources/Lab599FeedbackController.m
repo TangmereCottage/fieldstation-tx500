@@ -384,7 +384,7 @@ static NSBox *CreateCardBox(void) {
     if (!selectedPort.length) selectedPort = @"No active port selected";
 
     NSString *diagText = [NSString stringWithFormat:
-        @"• Lab599 Utility: Version %@ (Build %@, Universal) | Host: %@ (%@)\n"
+        @"• Field Station: Version %@ (Build %@, Universal) | Host: %@ (%@)\n"
         @"• macOS: %@\n"
         @"• Selected CAT Port: %@",
         appVersion, appBuild, hwModel, arch, osVersion, selectedPort];
@@ -510,7 +510,7 @@ static NSBox *CreateCardBox(void) {
 
         [md appendString:@"---\n"];
         [md appendString:@"### System & Radio Diagnostics\n"];
-        [md appendFormat:@"- **Lab599 Utility Version**: %@ (Build %@, Universal)\n", appVersion, appBuild];
+        [md appendFormat:@"- **Field Station Version**: %@ (Build %@, Universal)\n", appVersion, appBuild];
         [md appendFormat:@"- **Operating System**: macOS %@\n", osVersion];
         [md appendFormat:@"- **Hardware Architecture**: %@ (%@)\n", hwModel, arch];
         [md appendFormat:@"- **Active Serial Port**: %@\n", selectedPort];

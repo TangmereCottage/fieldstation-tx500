@@ -43,7 +43,7 @@ static BOOL ValidGrid(NSString *s) { return [s isKindOfClass:NSString.class] && 
     NSUInteger base=d.length; U16(d,0x9992); U16(d,0);
     NSString *rig = [receiver[@"rig"] isKindOfClass:NSString.class] && [receiver[@"rig"] length] > 0
         ? receiver[@"rig"] : @"Lab599 TX-500";
-    for(NSString *s in @[receiver[@"call"],receiver[@"grid"],@"Lab599 Utility",receiver[@"antenna"] ?: @"",rig]) if(!TextField(d,s)) return nil;
+    for(NSString *s in @[receiver[@"call"],receiver[@"grid"],@"Field Station",receiver[@"antenna"] ?: @"",rig]) if(!TextField(d,s)) return nil;
     Pad(d); Length(d,base+2,(uint16_t)(d.length-base)); base=d.length; U16(d,0x9993); U16(d,0);
     for(NSDictionary *s in spots) {
         uint64_t hz=[s[@"hz"] unsignedLongLongValue];

@@ -507,7 +507,7 @@ static OSStatus CWAudioHardwareDevicesListener(AudioObjectID inObjectID,
             return;
         } else if (authStatus == AVAuthorizationStatusDenied || authStatus == AVAuthorizationStatusRestricted) {
             NSLog(@"TX500CWAudioDecoder: Microphone access denied by macOS security");
-            [self reportAudioError:@"Microphone access is disabled. Allow Lab599 Utility in System Settings → Privacy & Security → Microphone."];
+            [self reportAudioError:@"Microphone access is disabled. Allow Field Station in System Settings → Privacy & Security → Microphone."];
             return;
         }
     }

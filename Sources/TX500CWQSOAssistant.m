@@ -5,6 +5,7 @@
 //  Intelligent Semi-Automated CW QSO Assistant & ADIF Logger
 //
 
+#import "TX500AppIdentity.h"
 #import "TX500CWQSOAssistant.h"
 #import "TX500LogbookManager.h"
 #import "TX500CloudSyncEngine.h"
@@ -579,9 +580,9 @@
 
 - (NSString *)generateFullADIFString {
     NSMutableString *adif = [NSMutableString string];
-    [adif appendString:@"ADIF Export from Lab599 Utility CW Station\n"];
+    [adif appendString:@"ADIF Export from Field Station CW Station\n"];
     [adif appendString:@"<ADIF_VER:5>3.1.4\n"];
-    [adif appendString:@"<PROGRAMID:14>Lab599 Utility\n"];
+    [adif appendString:@"" TX500_ADIF_PROGRAMID @"\n"];
     [adif appendString:@"<EOH>\n\n"];
 
     @synchronized (self.internalLoggedContacts) {

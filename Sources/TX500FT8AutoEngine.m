@@ -5,6 +5,7 @@
 //  Intelligent Autonomous Operating Engine & Full QSO Sequencer for FT8
 //
 
+#import "TX500AppIdentity.h"
 #import "TX500FT8AutoEngine.h"
 #import "TX500LogbookManager.h"
 #import "TX500CloudSyncEngine.h"
@@ -1005,7 +1006,7 @@
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         NSString *filePath = [TX500FT8AutoEngine qsoLogbookADIFPath];
         if (![[NSFileManager defaultManager] fileExistsAtPath:filePath]) {
-            NSString *header = @"FT8 QSO Logbook - Lab599 Utility for Discovery TX-500\n<ADIF_VER:5>3.1.4\n<PROGRAMID:14>Lab599 Utility\n<EOH>\n\n";
+            NSString *header = @"FT8 QSO Logbook - Field Station for Discovery TX-500\n<ADIF_VER:5>3.1.4\n" TX500_ADIF_PROGRAMID @"\n<EOH>\n\n";
             [header writeToFile:filePath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         }
 
@@ -1049,9 +1050,9 @@
 
 - (NSString *)generateADIFExport {
     NSMutableString *adif = [NSMutableString string];
-    [adif appendString:@"Lab599 Utility FT8 ADIF Export\n"];
+    [adif appendString:@"Field Station FT8 ADIF Export\n"];
     [adif appendString:@"<ADIF_VER:5>3.1.4\n"];
-    [adif appendString:@"<PROGRAMID:14>Lab599 Utility\n"];
+    [adif appendString:@"" TX500_ADIF_PROGRAMID @"\n"];
     [adif appendString:@"<EOH>\n\n"];
 
     for (TX500FT8LoggedQSO *q in _internalSessionLog) {

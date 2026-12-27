@@ -74,7 +74,7 @@ static NSBox *ConnectionCard(NSArray<NSView *> *content) {
     NSBox *setupCard = ConnectionCard(@[
         ConnectionLabel(@"Connect and check CAT", YES),
         ConnectionLabel(@"1. Connect the CAT-USB adapter, such as Lab599 AD-502, and select its /dev/cu.* port in the toolbar. The cable supplies CAT control; digital audio needs a separate audio connection.", NO),
-        ConnectionLabel(@"2. Power on the radio normally. For Lab599 Utility, set the radio's CAT Protocol menu to LAB599 and use 9600 baud, 8 data bits, no parity, and 1 stop bit. Menu numbers vary by model and firmware.", NO),
+        ConnectionLabel(@"2. Power on the radio normally. For Field Station, set the radio's CAT Protocol menu to LAB599 and use 9600 baud, 8 data bits, no parity, and 1 stop bit. Menu numbers vary by model and firmware.", NO),
         ConnectionLabel(@"3. Open CAT Studio and use Read All to check the selected port. A listed port alone does not verify the radio or its CAT settings.", NO)
     ]);
 

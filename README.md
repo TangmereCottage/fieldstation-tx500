@@ -4,7 +4,7 @@ Station software for the Lab599 TX-500 and TX-500MP on the Mac: plug in the radi
 
 Field Station is an independent continuation of [Lab599 Utility](https://github.com/fact0real/Lab599-Utility) by EP2AES (factoreal), under the same GNU GPL version 3. His work is the foundation for everything here, and most of the code is still his.
 
-> **The rename is in progress.** The app is still built as `Lab599 Utility.app`, and this repository is still called `Lab599-Utility`. Both will change to the new name; until then the instructions below use the names as they are today.
+> **The rename is in progress.** The app now builds as `Field Station.app`. This repository is still called `Lab599-Utility`, and the app still keeps its settings and files where Lab599 Utility kept them (`~/Library/Application Support/Lab599 Utility`), so an existing setup carries on unchanged. Both will move to the new name. If you have an older `Lab599 Utility.app` in `/Applications` from this project, delete it once the new one runs: the two are the same program under two names.
 
 ## What is different here
 
@@ -88,7 +88,7 @@ The app does not update itself and does not check for updates. To get a newer ve
 
 ## Use
 
-Open **Lab599 Utility.app**, connect the CAT-USB cable and choose the serial port from the port menu. Tap **Refresh** if the port does not appear. Close other applications using the same port.
+Open **Field Station.app**, connect the CAT-USB cable and choose the serial port from the port menu. Tap **Refresh** if the port does not appear. Close other applications using the same port.
 
 - **Firmware Update** — select a reviewed firmware file matching your model. Turn the radio on normally with CAT protocol **LAB599** at 9600 baud, select its port and click **Verify Radio (CAT)**. After a valid ID is shown, power off and enter loader mode according to your model's manual until the display shows *"The loader is waiting..."*. Within ten minutes, click **Update Firmware**, select the model printed on the radio in the confirmation dialog, and keep power and cable connected until completion. New or custom firmware must be reviewed and added to the app's hash list before it can be flashed.
 - **Station, DX Cluster tuning, digital/CW/voice operation, Time Sync, CAT Studio, Settings, Memory, Telemetry, Radio Screen** — turn the radio on normally; set its CAT Protocol menu to **LAB599** at 9600 baud. Menu numbering varies by model and firmware. Digital/CW/voice features also need a suitable audio route.
@@ -98,7 +98,7 @@ Read and save the current settings/memory before restoring another bank. File-si
 
 ### FT8 time discipline
 
-Lab599 Utility does not step the macOS system clock. FT8/FT4 slot scheduling and the radio Time Sync command use a process-local UTC clock anchored to `mach_continuous_time`. Its two-state phase/frequency filter learns oscillator error from independent network sources, persists the calibration for offline holdover, and slews corrections while FT8 monitoring is active.
+Field Station does not step the macOS system clock. FT8/FT4 slot scheduling and the radio Time Sync command use a process-local UTC clock anchored to `mach_continuous_time`. Its two-state phase/frequency filter learns oscillator error from independent network sources, persists the calibration for offline holdover, and slews corrections while FT8 monitoring is active.
 
 If UDP NTP is blocked, three TLS-authenticated HTTP Date sources provide a lower-precision fallback with an explicit uncertainty. CRC-valid FT8 decodes then refine offline time after at least eight independent callsigns across three slots. Per-callsign baselines are scoped to the selected audio-device UID, one station gets one vote per slot, and a weighted median, MAD rejection and Huber reweighting prevent a mistimed transmitter from moving the clock. Real transmission is blocked whenever estimated UTC uncertainty exceeds one second; receive and decode remain available for recovery.
 
@@ -129,7 +129,7 @@ With Apple Command Line Tools or Xcode installed, build without replacing the in
 sh build-utility.sh --build-only
 ```
 
-The output is `Lab599 Utility.app`, a universal `arm64`/`x86_64` bundle. `--build-only` increments the source version and build number. To rebuild the current source version without changing either number, use `sh build-utility.sh --build-current`. Running `sh build-utility.sh` with no option also keeps both numbers, then builds and installs the app into `/Applications`; `sh build-utility.sh --bump` does the same after incrementing them.
+The output is `Field Station.app`, a universal `arm64`/`x86_64` bundle. `--build-only` increments the source version and build number. To rebuild the current source version without changing either number, use `sh build-utility.sh --build-current`. Running `sh build-utility.sh` with no option also keeps both numbers, then builds and installs the app into `/Applications`; `sh build-utility.sh --bump` does the same after incrementing them.
 
 Local builds are signed ad hoc unless the login keychain holds a code-signing identity named `Lab599 Local Signing` (or the name given in `LAB599_SIGN_IDENTITY`). With such an identity, for example a self-signed certificate made in Keychain Access, macOS keeps the app's Microphone and Keychain permissions from one build to the next.
 
@@ -141,7 +141,7 @@ Tests use pseudo-terminals only. The firmware suite looks for `mtrx1.30.00.fw` i
 
 For v2.263, the full local suite, 60 real FT8 recordings under AddressSanitizer/UndefinedBehaviorSanitizer, and Xcode Release build and static analysis completed successfully. These checks did not access a physical radio or transmit on air.
 
-The Xcode project is `Lab599-Utility.xcodeproj`; its target and scheme are **Lab599 Utility**.
+The Xcode project is `Lab599-Utility.xcodeproj`; its target and scheme are still named **Lab599 Utility**, though the app they produce is `Field Station.app`. The project file is kept in step by hand and is not what this project is tested with: `build-utility.sh` is.
 
 ## Validation
 

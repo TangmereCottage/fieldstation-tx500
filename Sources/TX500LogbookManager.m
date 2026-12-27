@@ -1263,7 +1263,7 @@ static const char *kQSOSelectColumns =
 }
 
 - (BOOL)exportADIFToFileURL:(NSURL *)fileURL error:(NSError **)error {
-    NSString *fullADIF = [self exportFullADIFStringWithProgramId:@"Lab599 Utility"];
+    NSString *fullADIF = [self exportFullADIFStringWithProgramId:@"Field Station"];
     return [fullADIF writeToURL:fileURL atomically:YES encoding:NSUTF8StringEncoding error:error];
 }
 

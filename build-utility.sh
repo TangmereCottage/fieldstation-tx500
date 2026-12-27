@@ -2,8 +2,8 @@
 set -eu
 cd -- "$(dirname -- "$0")"
 
-APP_NAME="Lab599 Utility.app"
-BIN_NAME="Lab599 Utility"
+APP_NAME="Field Station.app"
+BIN_NAME="Field Station"
 
 mkdir -p build "$APP_NAME/Contents/MacOS" "$APP_NAME/Contents/Resources"
 test -s Resources/AppIcon.icns || test -s assets/AppIcon.icns || { echo "Missing app icon. Run sh build-icon.sh first." >&2; exit 1; }

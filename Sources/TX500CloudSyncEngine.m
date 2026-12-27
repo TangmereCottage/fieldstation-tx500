@@ -5,6 +5,7 @@
 //  Zero-Click Amateur Radio Cloud Synchronization Engine
 //
 
+#import "TX500AppIdentity.h"
 #import "TX500SecretStore.h"
 #include <stdlib.h>
 #import "TX500CloudSyncEngine.h"
@@ -118,7 +119,7 @@ static BOOL TX500CloudExternalSideEffectsAreDisabled(void) {
 
 + (NSString *)buildSingleRecordADIF:(TX500LogRecord *)record {
     NSMutableString *outStr = [NSMutableString string];
-    [outStr appendString:@"<ADIF_VER:5>3.1.4 <PROGRAMID:14>Lab599 Utility <EOH>\n"];
+    [outStr appendString:@"<ADIF_VER:5>3.1.4 " TX500_ADIF_PROGRAMID @" <EOH>\n"];
     [outStr appendString:[record adifRecordString]];
     return outStr;
 }
@@ -180,7 +181,7 @@ static BOOL TX500CloudExternalSideEffectsAreDisabled(void) {
 }
 
 + (NSString *)uploadDocumentForRecords:(NSArray<TX500LogRecord *> *)records service:(NSString *)service {
-    NSMutableString *text = [NSMutableString stringWithString:@"<ADIF_VER:5>3.1.4 <PROGRAMID:14>Lab599 Utility <EOH>\n"];
+    NSMutableString *text = [NSMutableString stringWithString:@"<ADIF_VER:5>3.1.4 " TX500_ADIF_PROGRAMID @" <EOH>\n"];
     for (TX500LogRecord *record in records) [text appendString:[self uploadADIFForRecord:record service:service]];
     return text;
 }
@@ -1010,7 +1011,7 @@ static BOOL TX500CloudExternalSideEffectsAreDisabled(void) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *tempFile = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"tx500_lotw_batch_%@.adi", [[NSUUID UUID] UUIDString]]];
-        NSMutableString *adif = [NSMutableString stringWithFormat:@"Lab599 TX-500 LoTW Export\n<ADIF_VER:5>3.1.4 <PROGRAMID:14>Lab599 Utility <EOH>\n\n"];
+        NSMutableString *adif = [NSMutableString stringWithFormat:@"Lab599 TX-500 LoTW Export\n<ADIF_VER:5>3.1.4 " TX500_ADIF_PROGRAMID @" <EOH>\n\n"];
         for (TX500LogRecord *r in targets) {
             [adif appendString:[TX500CloudSyncEngine uploadADIFForRecord:r service:@"LoTW"]];
         }
@@ -1115,7 +1116,7 @@ static BOOL TX500CloudExternalSideEffectsAreDisabled(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         // Testing ClubLog via lightweight ADIF header
         NSString *endpoint = @"https://clublog.org/realtime.php";
-        NSString *testADIF = @"<ADIF_VER:5>3.1.4 <PROGRAMID:14>Lab599 Utility <EOH>";
+        NSString *testADIF = @"<ADIF_VER:5>3.1.4 " TX500_ADIF_PROGRAMID @" <EOH>";
         NSString *postStr = [NSString stringWithFormat:@"email=%@&password=%@&callsign=%@&api=%@&adif=%@",
                              [self urlEncode:email], [self urlEncode:password], [self urlEncode:callsign],
                              [self urlEncode:apiKey], [self urlEncode:testADIF]];
@@ -1147,7 +1148,7 @@ static BOOL TX500CloudExternalSideEffectsAreDisabled(void) {
                              completion:(void (^)(BOOL success, NSString *message))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *endpoint = @"https://www.eqsl.cc/qslcard/ImportADIF.txt";
-        NSString *testADIF = @"<ADIF_VER:5>3.1.4 <PROGRAMID:14>Lab599 Utility <EOH>";
+        NSString *testADIF = @"<ADIF_VER:5>3.1.4 " TX500_ADIF_PROGRAMID @" <EOH>";
         NSString *postStr = [NSString stringWithFormat:@"EQSL_USER=%@&EQSL_PSWD=%@&ADIFData=%@",
                              [self urlEncode:username], [self urlEncode:password], [self urlEncode:testADIF]];
 

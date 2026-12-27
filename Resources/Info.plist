@@ -5,9 +5,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Lab599 Utility</string>
+	<string>Field Station</string>
 	<key>CFBundleExecutable</key>
-	<string>Lab599 Utility</string>
+	<string>Field Station</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
@@ -15,21 +15,21 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Lab599 Utility</string>
+	<string>Field Station</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.311</string>
+	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>317</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Developed by EP2AES (factoreal)</string>
+	<string>Based on Lab599 Utility by EP2AES (factoreal). GNU GPL version 3.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lab599 Utility uses audio input to decode radio signals, record your voice messages, monitor received audio, and send live microphone replies when you choose to transmit. Voice recordings remain on this Mac.</string>
+	<string>Field Station uses audio input to decode radio signals, record your voice messages, monitor received audio, and send live microphone replies when you choose to transmit. Voice recordings remain on this Mac.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

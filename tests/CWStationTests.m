@@ -5,6 +5,7 @@
 //  Unit and regression test suite for TX-500 CW Station & QSO Studio
 //
 
+#import "TX500AppIdentity.h"
 #import <Foundation/Foundation.h>
 #import "TX500CWAudioDecoder.h"
 #import "TX500CWKeyer.h"
@@ -1087,7 +1088,10 @@ int main(int argc, const char * argv[]) {
 
         // 9. Test ADIF 3.1 Record Generation & File Export
         NSString *adifFull = [assistant generateFullADIFString];
-        AssertTrue([adifFull containsString:@"<PROGRAMID:14>Lab599 Utility"], @"ADIF Header");
+        AssertTrue([adifFull containsString:@"<PROGRAMID:13>Field Station"], @"ADIF Header");
+        // The number in the tag is the length of the name after it; a mismatch makes the file malformed.
+        NSString *expectedTag = [NSString stringWithFormat:@"<PROGRAMID:%lu>%@", (unsigned long)[TX500_APP_NAME length], TX500_APP_NAME];
+        AssertTrue([TX500_ADIF_PROGRAMID isEqualToString:expectedTag], @"ADIF program tag carries the true length of the program name");
         AssertTrue([adifFull containsString:@"<CALL:5>G4XYZ"], @"ADIF Call");
         AssertTrue([adifFull containsString:@"<MODE:2>CW"], @"ADIF Mode");
         AssertTrue([adifFull containsString:@"<EOR>"], @"ADIF End of Record");
