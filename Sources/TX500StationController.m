@@ -115,8 +115,14 @@ NSURL *TX500BandPlanURLForRegion(NSString *region) {
 - (NSView *)profilePane {
     _profileMenu=[self menu:@[]]; _profileMenu.target=self; _profileMenu.action=@selector(profileSelected:);
     _fields=[NSMutableDictionary dictionary]; _routeMenus=[NSMutableDictionary dictionary]; NSMutableArray *rows=[NSMutableArray array];
-    NSArray *defs=@[@[@"name",@"Profile name"],@[@"call",@"Station callsign"],@[@"operatorCall",@"Operator callsign"],@[@"grid",@"Maidenhead grid"],@[@"operatorName",@"Operator name"],@[@"country",@"Country"],@[@"city",@"City"],@[@"state",@"State / province"],@[@"county",@"County"],@[@"cqZone",@"CQ zone (1–40)"],@[@"ituZone",@"ITU zone (1–90)"],@[@"iota",@"IOTA reference"],@[@"sig",@"Activity (POTA, SOTA…)"],@[@"sigInfo",@"Activity reference"],@[@"rig",@"Radio"],@[@"antenna",@"Antenna"]];
-    for(NSArray *d in defs) { NSTextField *f=[self field:d[1]]; _fields[d[0]]=f; [rows addObject:@[Label(d[1],11,NSFontWeightMedium),f]]; }
+    NSArray *defs=@[@[@"name",@"Profile name"],@[@"call",@"Your callsign"],@[@"grid",@"Maidenhead grid"],@[@"operatorName",@"Operator name"],@[@"operatorCall",@"Operator callsign"],@[@"country",@"Country"],@[@"city",@"City"],@[@"state",@"State / province"],@[@"county",@"County"],@[@"cqZone",@"CQ zone (1–40)"],@[@"ituZone",@"ITU zone (1–90)"],@[@"iota",@"IOTA reference"],@[@"sig",@"Activity (POTA, SOTA…)"],@[@"sigInfo",@"Activity reference"],@[@"rig",@"Radio"],@[@"antenna",@"Antenna"]];
+    // The callsign used on the air is one field. The operator's callsign is only for a station run
+    // by someone else (club station, guest operator): it goes into the logbook's OPERATOR field
+    // and the DX Cluster login, and when empty both use the station's callsign.
+    NSDictionary *placeholders=@{@"call":@"Used on the air",@"operatorCall":@"Only if different from yours"};
+    NSDictionary *tips=@{@"call":@"The callsign you transmit with. FT8/FT4, CW, SSTV, Winlink, reception reports and the logbook all use this one.",
+                         @"operatorCall":@"Leave empty unless someone else's callsign is on the air (a club station or a guest operator). Only the logbook's OPERATOR field and the DX Cluster login use it; when empty they use your callsign."};
+    for(NSArray *d in defs) { NSTextField *f=[self field:placeholders[d[0]] ?: d[1]]; _fields[d[0]]=f; NSTextField *label=Label(d[1],11,NSFontWeightMedium); f.toolTip=tips[d[0]]; label.toolTip=tips[d[0]]; [rows addObject:@[label,f]]; }
     _region=[self menu:@[@"1 · Europe / Africa / Middle East",@"2 · Americas",@"3 · Asia / Pacific"]]; [rows addObject:@[Label(@"IARU region",11,NSFontWeightMedium),_region]];
     NSGridView *form=[NSGridView gridViewWithViews:rows]; form.translatesAutoresizingMaskIntoConstraints=NO; form.rowSpacing=8; form.columnSpacing=14; [form columnAtIndex:0].width=155; [form columnAtIndex:1].xPlacement=NSGridCellPlacementFill;
     for(NSArray *d in @[@[@"radioInput",@"Radio receive input"],@[@"radioOutput",@"Radio transmit output"],@[@"microphone",@"Your microphone"],@[@"headphones",@"Headphones"]]) { NSPopUpButton *m=[self menu:@[]]; _routeMenus[d[0]]=m; [form addRowWithViews:@[Label(d[1],11,NSFontWeightMedium),m]]; }
