@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The FT8 waterfall
+
+- The receive and transmit markers are bright outlined boxes with a labelled tab on the ruler giving the frequency. They were thin dark brackets that disappeared against the waterfall
+- A marker now covers the 50 Hz its signal occupies, starting at its frequency. It was drawn centred on the frequency, so half the signal lay outside it and a gap that looked clear could overlap the station above
+- Pressing on a marker and dragging moves that marker. Before, a plain drag always moved the receive marker, and the transmit marker needed a right-click
+- The app suggests where to transmit. It remembers what was heard in the last two minutes, decoded signals and energy on the waterfall alike, separately for the two kinds of slot, and marks the stretches that stayed quiet along the ruler in blue. **Clear TX** moves the transmit frequency to the widest one. It is moved only when the button is pressed, never during a contact, and it knows only what this receiver hears
+- The finder was tested on made-up bands. It has not yet been compared with a real one
+
 ### FT8 with a callsign that is not a standard one
 
 - A station whose callsign carries a suffix FT8 has no room for, such as `K1ABC/AG` (required in the US between passing an upgrade exam and the upgrade appearing in the FCC database), now puts its callsign on the air in full when it calls another station, signs off and says 73. Before, a call to another station carried only a hash of the callsign, which no receiver could read: the station called could not tell who was calling, and nothing reached PSK Reporter. Ten calls on a busy 20 m band went unanswered that way before a CQ, which did carry the callsign, was heard by 85 stations in two minutes

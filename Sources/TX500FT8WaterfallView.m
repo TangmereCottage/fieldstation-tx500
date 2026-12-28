@@ -11,8 +11,14 @@
 #define WF_WIDTH 4096
 #define WF_HEIGHT 300
 #define RULER_HEIGHT 20.0
+// An FT8 signal is eight tones 6.25 Hz apart. Its frequency, as the decoder reports it and
+// as the transmit setting means it, is that of the LOWEST tone: the signal lies from there
+// to 50 Hz above. A marker therefore starts at its frequency and extends to the right.
+#define MARKER_WIDTH_HZ 50.0
 
 @interface TX500FT8WaterfallView () {
+    BOOL _dragMovesTransmit;   // decided when the mouse goes down, kept for the whole drag
+    float _dragGripHz;         // how far into the box the pointer is holding it
     uint32_t *_pixelBuffer;
     NSLock *_bufferLock;
     atomic_bool _displayInvalidationPending;
@@ -20,6 +26,7 @@
     NSDictionary<NSAttributedStringKey, id> *_rulerTextAttributes;
     NSDictionary<NSAttributedStringKey, id> *_rxTextAttributes;
     NSDictionary<NSAttributedStringKey, id> *_txTextAttributes;
+    NSDictionary<NSAttributedStringKey, id> *_markerTextAttributes;
 }
 @end
 
@@ -53,6 +60,8 @@ static NSDictionary<NSAttributedStringKey, id> *TX500WaterfallTextAttributes(CGF
     if (self) {
         _rxFrequencyHz = 1200.0f;
         _txFrequencyHz = 1500.0f;
+        self.toolTip = @"Drag the red box to choose where you transmit, the green box to choose the station you follow. "
+                       @"Clicking elsewhere moves the green box; right-click or Shift-click moves the red one.";
         _palette = TX500FT8PaletteRainbow;
         _gain = 1.0f;
         _contrastFloor = 0.0f;
@@ -67,6 +76,8 @@ static NSDictionary<NSAttributedStringKey, id> *TX500WaterfallTextAttributes(CGF
             [NSColor colorWithCalibratedRed:0.05 green:0.55 blue:0.22 alpha:1.0]);
         _txTextAttributes = TX500WaterfallTextAttributes(8.5, NSFontWeightBold,
             [NSColor colorWithCalibratedRed:0.90 green:0.15 blue:0.15 alpha:1.0]);
+
+        _markerTextAttributes = TX500WaterfallTextAttributes(9.5, NSFontWeightBold, [NSColor whiteColor]);
 
         self.wantsLayer = YES;
         self.layer.cornerRadius = 4.0;
@@ -315,6 +326,82 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
 
 #pragma mark - Drawing
 
+// One frequency marker: a box 50 Hz wide over the waterfall, and a tab on the ruler
+// above it that names it and gives its frequency.
+//
+// The waterfall under the box runs from black to white, so no single colour shows
+// against all of it. The outline is therefore two lines: a dark one, and a bright
+// one inside it. The dark line carries it over strong signals, the bright one over
+// the quiet background. The inside is only lightly tinted, because the point of
+// placing the box is to see whether the frequency under it is clear.
+- (void)drawMarkerAtFrequency:(float)frequencyHz name:(NSString *)name color:(NSColor *)color
+                    lineWidth:(CGFloat)lineWidth waterfall:(NSRect)wfRect bounds:(NSRect)bounds {
+    CGFloat left = (CGFloat)frequencyHz / 3000.0 * bounds.size.width;
+    CGFloat boxWidth = (MARKER_WIDTH_HZ / 3000.0) * bounds.size.width;
+    NSRect box = NSMakeRect(left, wfRect.origin.y, boxWidth, wfRect.size.height);
+    CGFloat x = left + boxWidth / 2.0;   // the tab and its pointer sit over the middle of the box
+
+    [[color colorWithAlphaComponent:0.12] setFill];
+    NSRectFillUsingOperation(box, NSCompositingOperationSourceOver);
+
+    NSBezierPath *outline = [NSBezierPath bezierPathWithRect:NSInsetRect(box, 0.5, 1.0)];
+    outline.lineWidth = lineWidth + 2.0;
+    [[NSColor colorWithCalibratedWhite:0.0 alpha:0.75] setStroke];
+    [outline stroke];
+    outline.lineWidth = lineWidth;
+    [color setStroke];
+    [outline stroke];
+
+    // The tab, kept inside the view at the edges of the band.
+    NSString *text = [NSString stringWithFormat:@"%@ %.0f", name, frequencyHz];
+    NSDictionary<NSAttributedStringKey, id> *attributes = _markerTextAttributes ?: @{};
+    NSSize textSize = [text sizeWithAttributes:attributes];
+    CGFloat tabWidth = textSize.width + 10.0;
+    CGFloat rulerBottom = bounds.size.height - RULER_HEIGHT;
+    CGFloat tabX = fmax(2.0, fmin(bounds.size.width - tabWidth - 2.0, x - tabWidth / 2.0));
+    NSRect tabRect = NSMakeRect(tabX, rulerBottom + 3.0, tabWidth, RULER_HEIGHT - 5.0);
+
+    // A pointer from the tab down to the box, so the two read as one handle.
+    NSBezierPath *pointer = [NSBezierPath bezierPath];
+    [pointer moveToPoint:NSMakePoint(x - 5.0, rulerBottom + 3.5)];
+    [pointer lineToPoint:NSMakePoint(x + 5.0, rulerBottom + 3.5)];
+    [pointer lineToPoint:NSMakePoint(x, rulerBottom - 4.0)];
+    [pointer closePath];
+    [color setFill];
+    [pointer fill];
+
+    NSBezierPath *tab = [NSBezierPath bezierPathWithRoundedRect:tabRect xRadius:3.5 yRadius:3.5];
+    [tab fill];
+    [[NSColor colorWithCalibratedWhite:0.0 alpha:0.35] setStroke];
+    tab.lineWidth = 1.0;
+    [tab stroke];
+    [text drawAtPoint:NSMakePoint(tabRect.origin.x + 5.0, tabRect.origin.y + (tabRect.size.height - textSize.height) / 2.0)
+       withAttributes:attributes];
+}
+
+// The pointer becomes a left-right arrow over a marker, to show it can be dragged.
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    CGFloat width = self.bounds.size.width;
+    if (width <= 0.0) return;
+    CGFloat reach = (MARKER_WIDTH_HZ / 2.0 / 3000.0) * width + 4.0;
+    for (NSNumber *frequency in @[@(self.rxFrequencyHz), @(self.txFrequencyHz)]) {
+        CGFloat x = ((CGFloat)frequency.floatValue + MARKER_WIDTH_HZ / 2.0) / 3000.0 * width;
+        NSRect grip = NSIntersectionRect(self.bounds, NSMakeRect(x - reach, 0.0, reach * 2.0, self.bounds.size.height));
+        if (!NSIsEmptyRect(grip)) [self addCursorRect:grip cursor:NSCursor.resizeLeftRightCursor];
+    }
+}
+
+- (void)setRxFrequencyHz:(float)rxFrequencyHz {
+    _rxFrequencyHz = rxFrequencyHz;
+    [self.window invalidateCursorRectsForView:self];
+}
+
+- (void)setTxFrequencyHz:(float)txFrequencyHz {
+    _txFrequencyHz = txFrequencyHz;
+    [self.window invalidateCursorRectsForView:self];
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     (void)dirtyRect;
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
@@ -427,65 +514,33 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
             withAttributes:textAttrs];
     }
 
-    // 4. Draw RX Reticle (Tactical Emerald Green Bracket)
-    CGFloat rxX = (CGFloat)self.rxFrequencyHz / 3000.0 * bounds.size.width;
-    CGFloat rxHalfWidth = (25.0 / 3000.0) * bounds.size.width;
-    NSRect rxReticle = NSMakeRect(rxX - rxHalfWidth, wfRect.origin.y, rxHalfWidth * 2.0, wfRect.size.height);
-
-    [[NSColor colorWithCalibratedRed:0.05 green:0.65 blue:0.25 alpha:0.22] setFill];
-    NSRectFillUsingOperation(rxReticle, NSCompositingOperationSourceOver);
-
-    [[NSColor colorWithCalibratedRed:0.05 green:0.60 blue:0.22 alpha:1.0] setStroke];
-    NSBezierPath *rxPath = [NSBezierPath bezierPath];
-    rxPath.lineWidth = 1.5;
-    // Left bracket
-    [rxPath moveToPoint:NSMakePoint(rxReticle.origin.x + 4.0, rxReticle.origin.y + rxReticle.size.height)];
-    [rxPath lineToPoint:NSMakePoint(rxReticle.origin.x, rxReticle.origin.y + rxReticle.size.height)];
-    [rxPath lineToPoint:NSMakePoint(rxReticle.origin.x, rxReticle.origin.y)];
-    [rxPath lineToPoint:NSMakePoint(rxReticle.origin.x + 4.0, rxReticle.origin.y)];
-    // Right bracket
-    [rxPath moveToPoint:NSMakePoint(NSMaxX(rxReticle) - 4.0, rxReticle.origin.y + rxReticle.size.height)];
-    [rxPath lineToPoint:NSMakePoint(NSMaxX(rxReticle), rxReticle.origin.y + rxReticle.size.height)];
-    [rxPath lineToPoint:NSMakePoint(NSMaxX(rxReticle), rxReticle.origin.y)];
-    [rxPath lineToPoint:NSMakePoint(NSMaxX(rxReticle) - 4.0, rxReticle.origin.y)];
-    [rxPath stroke];
-
-    // RX Tag on ruler
-    NSDictionary<NSAttributedStringKey, id> *rxTagAttrs = _rxTextAttributes ?: @{};
-    [@"RX" drawAtPoint:NSMakePoint(rxX - 7.0, bounds.size.height - RULER_HEIGHT + 7.0) withAttributes:rxTagAttrs];
-
-    // 5. Draw TX Reticle (Lab599 Red Bracket)
-    CGFloat txX = (CGFloat)self.txFrequencyHz / 3000.0 * bounds.size.width;
-    CGFloat txHalfWidth = (25.0 / 3000.0) * bounds.size.width;
-    NSRect txReticle = NSMakeRect(txX - txHalfWidth, wfRect.origin.y, txHalfWidth * 2.0, wfRect.size.height);
-
-    NSColor *txColor = self.isTransmitting ?
-        [NSColor colorWithCalibratedRed:0.90 green:0.15 blue:0.15 alpha:1.0] :
-        [NSColor colorWithCalibratedRed:0.80 green:0.20 blue:0.20 alpha:0.90];
-
-    [[txColor colorWithAlphaComponent:self.isTransmitting ? 0.13 : 0.18] setFill];
-    NSRectFillUsingOperation(txReticle, NSCompositingOperationSourceOver);
-
-    [txColor setStroke];
-    NSBezierPath *txPath = [NSBezierPath bezierPath];
-    txPath.lineWidth = self.isTransmitting ? 2.5 : 1.5;
-    // Left bracket
-    [txPath moveToPoint:NSMakePoint(txReticle.origin.x + 4.0, txReticle.origin.y + txReticle.size.height)];
-    [txPath lineToPoint:NSMakePoint(txReticle.origin.x, txReticle.origin.y + txReticle.size.height)];
-    [txPath lineToPoint:NSMakePoint(txReticle.origin.x, txReticle.origin.y)];
-    [txPath lineToPoint:NSMakePoint(txReticle.origin.x + 4.0, txReticle.origin.y)];
-    // Right bracket
-    [txPath moveToPoint:NSMakePoint(NSMaxX(txReticle) - 4.0, txReticle.origin.y + txReticle.size.height)];
-    [txPath lineToPoint:NSMakePoint(NSMaxX(txReticle), txReticle.origin.y + txReticle.size.height)];
-    [txPath lineToPoint:NSMakePoint(NSMaxX(txReticle), txReticle.origin.y)];
-    [txPath lineToPoint:NSMakePoint(NSMaxX(txReticle) - 4.0, txReticle.origin.y)];
-    [txPath stroke];
-
-    // TX Tag on ruler
-    NSDictionary<NSAttributedStringKey, id> *txTagAttrs = _txTextAttributes ?: @{};
-    if (!self.isTransmitting && !self.isTuning) {
-        [@"TX" drawAtPoint:NSMakePoint(txX - 7.0, bounds.size.height - RULER_HEIGHT + 7.0) withAttributes:txTagAttrs];
+    // Quiet stretches, along the bottom edge of the ruler: a thin bar for the whole stretch,
+    // a heavier one where a signal would go in it. Blue is quiet throughout; amber is only the
+    // least busy place there is. Nothing here covers the waterfall.
+    for (NSDictionary<NSString *, NSNumber *> *gap in self.clearGaps) {
+        CGFloat scale = bounds.size.width / 3000.0;
+        CGFloat low = gap[@"low"].doubleValue * scale, high = gap[@"high"].doubleValue * scale;
+        CGFloat tx = gap[@"tx"].doubleValue * scale;
+        if (high <= low) continue;
+        NSColor *gapColor = gap[@"clear"].boolValue ?
+            [NSColor colorWithCalibratedRed:0.20 green:0.62 blue:1.00 alpha:1.0] :
+            [NSColor colorWithCalibratedRed:0.95 green:0.65 blue:0.10 alpha:1.0];
+        CGFloat strength = self.clearGapsDimmed ? 0.30 : 1.0;
+        CGFloat rulerBottom = bounds.size.height - RULER_HEIGHT;
+        [[gapColor colorWithAlphaComponent:0.45 * strength] setFill];
+        NSRectFillUsingOperation(NSMakeRect(low, rulerBottom, high - low, 2.5), NSCompositingOperationSourceOver);
+        [[gapColor colorWithAlphaComponent:strength] setFill];
+        NSRectFillUsingOperation(NSMakeRect(tx, rulerBottom, MARKER_WIDTH_HZ * scale, 5.0), NSCompositingOperationSourceOver);
     }
+
+    // 4 and 5. The receive and transmit markers. The transmit one is drawn second, so it
+    // stays on top where the two meet.
+    [self drawMarkerAtFrequency:self.rxFrequencyHz name:@"RX"
+                          color:[NSColor colorWithCalibratedRed:0.16 green:0.90 blue:0.42 alpha:1.0]
+                      lineWidth:2.0 waterfall:wfRect bounds:bounds];
+    [self drawMarkerAtFrequency:self.txFrequencyHz name:@"TX"
+                          color:[NSColor colorWithCalibratedRed:1.00 green:0.27 blue:0.27 alpha:1.0]
+                      lineWidth:(self.isTransmitting ? 3.5 : 2.0) waterfall:wfRect bounds:bounds];
 
     // 6. Callsign Tags HUD Overlay
     if (!self.isTransmitting && !self.isTuning && self.showCallsignTags && self.activeStationTags.count > 0) {
@@ -545,22 +600,42 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
 #pragma mark - Mouse Click to Tune
 
 
+- (BOOL)pressAtXTakesTransmitMarker:(CGFloat)x {
+    CGFloat width = self.bounds.size.width;
+    if (width <= 0.0) return NO;
+    // Half of a marker's box (it spans 50 Hz), and a few points either side to make it easy to hit.
+    CGFloat reach = (MARKER_WIDTH_HZ / 2.0 / 3000.0) * width + 4.0;
+    CGFloat fromTransmit = fabs(x - ((CGFloat)self.txFrequencyHz + MARKER_WIDTH_HZ / 2.0) / 3000.0 * width);
+    CGFloat fromReceive = fabs(x - ((CGFloat)self.rxFrequencyHz + MARKER_WIDTH_HZ / 2.0) / 3000.0 * width);
+    if (fromTransmit > reach) return NO;
+    return fromReceive > reach || fromTransmit < fromReceive;
+}
+
+// The marker under the pointer is the one that moves, and it stays the one for the
+// whole drag: pressing on the red box and dragging used to move the green one.
 - (void)mouseDown:(NSEvent *)event {
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
     NSUInteger flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    BOOL isTx = (flags & NSEventModifierFlagShift) != 0 || (flags & NSEventModifierFlagOption) != 0;
-    [self handleTuneAtPoint:loc isTx:isTx];
+    BOOL modifier = (flags & NSEventModifierFlagShift) != 0 || (flags & NSEventModifierFlagOption) != 0;
+    BOOL onTransmit = [self pressAtXTakesTransmitMarker:loc.x];
+    _dragMovesTransmit = modifier || onTransmit;
+    // A box that is pressed on keeps the pointer where it was taken hold of, so it does not
+    // jump as the drag begins. A press anywhere else puts the middle of the box under the pointer.
+    float pressHz = (float)(fmax(0.0, fmin(1.0, loc.x / fmax(1.0, self.bounds.size.width))) * 3000.0);
+    float heldHz = pressHz - (_dragMovesTransmit ? self.txFrequencyHz : self.rxFrequencyHz);
+    BOOL onTheBox = (_dragMovesTransmit ? onTransmit : !onTransmit) && heldHz >= -6.0f && heldHz <= (float)MARKER_WIDTH_HZ + 6.0f;
+    _dragGripHz = onTheBox ? heldHz : (float)(MARKER_WIDTH_HZ / 2.0);
+    [self handleTuneAtPoint:loc isTx:_dragMovesTransmit];
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
-    NSUInteger flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    BOOL isTx = (flags & NSEventModifierFlagShift) != 0 || (flags & NSEventModifierFlagOption) != 0;
-    [self handleTuneAtPoint:loc isTx:isTx];
+    [self handleTuneAtPoint:loc isTx:_dragMovesTransmit];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {
     NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
+    _dragGripHz = (float)(MARKER_WIDTH_HZ / 2.0);
     [self handleTuneAtPoint:loc isTx:YES]; // Right-click sets TX
 }
 
@@ -572,8 +647,8 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
 - (void)handleTuneAtPoint:(NSPoint)loc isTx:(BOOL)isTx {
     CGFloat frac = loc.x / self.bounds.size.width;
     frac = fmax(0.0, fmin(1.0, frac));
-    float freq = (float)frac * 3000.0f;
-    freq = fmaxf(200.0f, fminf(2900.0f, freq));
+    float freq = (float)frac * 3000.0f - _dragGripHz;
+    freq = roundf(fmaxf(200.0f, fminf(2900.0f, freq)));
 
     if (isTx) {
         self.txFrequencyHz = freq;

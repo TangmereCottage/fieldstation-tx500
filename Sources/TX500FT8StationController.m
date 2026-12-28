@@ -9,6 +9,7 @@
 
 #import "TX500FT8StationController.h"
 #import "TX500FT8Frequency.h"
+#import "TX500FT8GapFinder.h"
 #import "TX500ModeLabels.h"
 #import "TX500LogbookManager.h"
 #import "TX500WorldMapView.h"
@@ -427,6 +428,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 @property (nonatomic, strong) NSTextField *rxFreqField;
 @property (nonatomic, strong) NSTextField *txFreqField;
 @property (nonatomic, strong) NSButton *lockFreqsButton;
+@property (nonatomic, strong) NSButton *clearTxButton;
 @property (nonatomic, strong) NSButton *armTxButton;
 @property (nonatomic, strong) NSButton *fakeItCheckbox;
 @property (nonatomic, strong) NSButton *tuneButton;
@@ -633,7 +635,14 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 @end
 
 
-@implementation TX500FT8StationController
+@implementation TX500FT8StationController {
+    // What has been heard lately, for suggesting a clear place to transmit.
+    ft8gap_t _gapFinder;
+    BOOL _gapSlotOpen;          // a slot is being listened to
+    NSInteger _gapSlotParity;   // which kind it is
+    BOOL _gapSlotTainted;       // we transmitted in it: its waterfall was not the band
+    NSInteger _gapSlotRows;     // waterfall rows seen since it began
+}
 
 - (instancetype)init {
     self = [super init];
@@ -709,6 +718,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
         strongSelf.waterfallView.isWaitingForReceive = strongSelf.audioEngine.isReceiveRecoveryPending;
         strongSelf.waterfallView.isReceiveRecoveryStalled = strongSelf.audioEngine.isReceiveRecoveryStalled;
         [strongSelf.waterfallView appendSpectrumRow:magnitudes count:count];
+        [strongSelf gapFinderNoteSpectrum:magnitudes count:count];
     };
 
     // Slot Tick -> Progress Bar & Live UTC Clock
@@ -716,6 +726,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
         (void)progress;
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
+        [strongSelf gapFinderNoteSlotParity:parity];
         // The engine ticks every 10 ms to start transmissions on time. Everything below shows
         // tenths of a second and a handful of states, so it is redrawn when one of those
         // changes (ten times a second), not a hundred times a second.
@@ -888,6 +899,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 
         // Ingest into Auto-Engine
         [strongSelf.autoEngine processDecodedSlot:messages parity:parity];
+        [strongSelf gapFinderNoteDecodes:messages parity:parity];
 
         // Populate active station tags for waterfall HUD
         NSMutableArray<NSDictionary *> *tags = [NSMutableArray array];
@@ -1554,6 +1566,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 
 - (void)startStation {
     if (self.audioEngine.isMonitoring || self.monitoringStartInProgress) return;
+    [self gapFinderForgetEverything];   // what was heard before, perhaps on another band, no longer applies
     if (self.audioEngine.isReceiveRecoveryPending) {
         [self appendToQSOConsole:@"[FT8 blocked] Radio RX is not confirmed over CAT. Check the radio and USB CAT connection; automatic recovery continues without transmitting."];
         return;
@@ -1999,6 +2012,11 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.lockFreqsButton.bezelStyle = NSBezelStyleInline;
     [self.lockFreqsButton.widthAnchor constraintEqualToConstant:46].active = YES;
 
+    self.clearTxButton = [NSButton buttonWithTitle:@"Clear TX" target:self action:@selector(moveTxToClearFrequency:)];
+    self.clearTxButton.bezelStyle = NSBezelStyleInline;
+    self.clearTxButton.toolTip = @"Move the transmit frequency to the widest stretch that has been quiet for the last two minutes, in the slots you would transmit in. "
+                                 @"The blue bars on the waterfall's ruler show the candidates. It knows only what this receiver hears: a frequency clear here can be busy where you are heard.";
+
     self.tuneButton = [NSButton buttonWithTitle:@"Tune" target:self action:@selector(toggleTune:)];
     self.tuneButton.bezelStyle = NSBezelStyleRounded;
     self.tuneButton.toolTip = @"Send a continuous test tone at the selected TX audio frequency for at most 15 seconds. This keys the radio in live mode. Stop Tone stops only this carrier; Stop FT8/FT4 stops the whole digital station.";
@@ -2099,7 +2117,7 @@ static NSView *MakeFT8FlexSpacer(void) {
 
     // Row 2: Audio Offsets, Lock, Radio Power/DIG, Parity, Fake It <--spacer--> Tune, Enable/Halt TX
     NSStackView *row2Stack = [NSStackView stackViewWithViews:@[
-        rxLbl, self.rxFreqField, txLbl, self.txFreqField, self.lockFreqsButton,
+        rxLbl, self.rxFreqField, txLbl, self.txFreqField, self.lockFreqsButton, self.clearTxButton,
         rfPowerLabel, self.rfPowerPopup, digGainLabel, digGainControls,
         self.txParitySegment, self.fakeItCheckbox,
         MakeFT8FlexSpacer(),
@@ -3169,6 +3187,105 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.waterfallView.rxFrequencyHz = self.audioEngine.rxAudioFrequencyHz;
     self.waterfallView.txFrequencyHz = self.audioEngine.txAudioFrequencyHz;
     [self.waterfallView setNeedsDisplay:YES];
+}
+
+#pragma mark - A clear place to transmit
+
+// The transmit frequency is kept within these limits when it is suggested: inside
+// the passband of the radio and of receivers running a narrower filter than ours.
+static const float kClearTxMinHz = 400.0f;
+static const float kClearTxMaxHz = 2300.0f;
+
+- (void)gapFinderForgetEverything {
+    ft8gap_reset(&_gapFinder);
+    _gapSlotOpen = NO;
+    _gapSlotTainted = NO;
+    _gapSlotRows = 0;
+    self.waterfallView.clearGaps = @[];
+}
+
+- (void)gapFinderNoteSpectrum:(const float *)magnitudes count:(NSInteger)count {
+    // While we transmit or tune, the waterfall shows our own signal, not the band.
+    if (self.audioEngine.isTransmitting || self.audioEngine.isTuning || self.audioEngine.isReceiveRecoveryPending) {
+        _gapSlotTainted = YES;
+        return;
+    }
+    // The waterfall fades slowly, so the first second of a slot still shows the end of the
+    // one before it, which belongs to the other kind of slot. Signals begin half a second
+    // in and last twelve, so nothing is lost by leaving that second out.
+    if (++_gapSlotRows <= 10) return;
+    ft8gap_add_spectrum(&_gapFinder, magnitudes, (int)count, 3000.0f);
+}
+
+- (void)gapFinderNoteSlotParity:(NSInteger)parity {
+    if (_gapSlotOpen && parity == _gapSlotParity) return;
+    if (_gapSlotOpen) ft8gap_close_slot(&_gapFinder, (int)_gapSlotParity, !_gapSlotTainted);
+    _gapSlotOpen = YES;
+    _gapSlotParity = parity;
+    _gapSlotTainted = NO;
+    _gapSlotRows = 0;
+    [self refreshClearGaps];
+}
+
+- (void)gapFinderNoteDecodes:(NSArray<TX500FT8Message *> *)messages parity:(NSInteger)parity {
+    float hz[128];
+    int count = 0;
+    for (TX500FT8Message *message in messages) {
+        if (message.isMyTransmission || message.freqHz <= 0.0f || count >= 128) continue;
+        hz[count++] = message.freqHz;
+    }
+    ft8gap_add_decodes(&_gapFinder, (int)parity, hz, count);
+    [self refreshClearGaps];
+}
+
+// Which slots to judge by. Once a call or a CQ is under way its slots are settled;
+// until then we may end up in either kind, so a place must be quiet in both.
+- (int)clearGapParity {
+    BOOL settled = self.audioEngine.isTransmitArmed || self.autoEngine.isQSOActive || self.autoEngine.isAutoCQActive;
+    TX500FT8SlotParity parity = self.audioEngine.txSlotParity;
+    if (settled && (parity == TX500FT8SlotParityEven || parity == TX500FT8SlotParityOdd)) return (int)parity;
+    return -1;
+}
+
+- (void)refreshClearGaps {
+    ft8gap_gap_t gaps[3];
+    int found = ft8gap_find(&_gapFinder, [self clearGapParity], kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+    NSMutableArray<NSDictionary<NSString *, NSNumber *> *> *list = [NSMutableArray array];
+    for (int i = 0; i < found; i++) {
+        [list addObject:@{@"low": @(gaps[i].low_hz), @"high": @(gaps[i].high_hz),
+                          @"tx": @(gaps[i].tx_hz), @"clear": @(gaps[i].clear != 0)}];
+    }
+    self.waterfallView.clearGaps = list;
+    self.waterfallView.clearGapsDimmed = self.autoEngine.isQSOActive || self.audioEngine.isTransmitting;
+    [self.waterfallView setNeedsDisplay:YES];
+}
+
+// The button. It moves the transmit frequency only when asked, and never under a contact.
+- (void)moveTxToClearFrequency:(id)sender {
+    (void)sender;
+    if (self.autoEngine.isQSOActive || self.audioEngine.isTransmitting || self.audioEngine.isTuning) {
+        [self appendToQSOConsole:@"[Clear TX] Not while a contact or a transmission is in progress."];
+        return;
+    }
+    ft8gap_gap_t gaps[3];
+    int found = ft8gap_find(&_gapFinder, [self clearGapParity], kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+    if (found == 0) {
+        [self appendToQSOConsole:@"[Clear TX] Not enough has been heard yet: it needs about a minute of receiving on this band."];
+        return;
+    }
+    float tx = roundf(gaps[0].tx_hz);
+    self.audioEngine.txAudioFrequencyHz = tx;
+    self.txFreqField.stringValue = [NSString stringWithFormat:@"%.0f", tx];
+    self.waterfallView.txFrequencyHz = tx;
+    [self.waterfallView setNeedsDisplay:YES];
+    if (gaps[0].clear) {
+        [self appendToQSOConsole:[NSString stringWithFormat:
+            @"[Clear TX] Transmit moved to %.0f Hz: nothing was heard between %.0f and %.0f Hz in the last two minutes. Clear here is not always clear where you are heard.",
+            tx, gaps[0].low_hz, gaps[0].high_hz]];
+    } else {
+        [self appendToQSOConsole:[NSString stringWithFormat:
+            @"[Clear TX] Nothing has been quiet throughout. Transmit moved to %.0f Hz, the least busy place.", tx]];
+    }
 }
 
 - (void)toggleLockFreqs:(id)sender {

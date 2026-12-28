@@ -34,6 +34,16 @@
 #import "TX500LogbookManager.h"
 #import "TX500CloudSettingsController.h"
 
+// Which source this app was built from, and when: written into the built app's
+// Info.plist by build-utility.sh. Empty for a build made some other way.
+static NSString *FSBuildIdentity(void) {
+    NSString *commit = [NSBundle.mainBundle objectForInfoDictionaryKey:@"FSBuildCommit"];
+    NSString *date = [NSBundle.mainBundle objectForInfoDictionaryKey:@"FSBuildDate"];
+    if (![commit isKindOfClass:NSString.class] || commit.length == 0) return @"";
+    if (![date isKindOfClass:NSString.class] || date.length == 0) return [NSString stringWithFormat:@"commit %@", commit];
+    return [NSString stringWithFormat:@"commit %@, built %@", commit, date];
+}
+
 static NSString * const kLastCATPortKey = @"TX500_LastCATPort";
 static NSString * const kRigControlEnabledKey = @"TX500_RigControlServerEnabled";
 static NSString * const kLastOperatingScreenKey = @"TX500_LastOperatingScreen";
@@ -1993,7 +2003,8 @@ static NSInteger CWReceiveMode(NSString *command) {
     self.ft8FillHeightConstraint = [self.ft8StationController.view.heightAnchor constraintEqualToAnchor:self.mainScrollView.contentView.heightAnchor constant:-68.0];
     self.ft8FillHeightConstraint.priority = NSLayoutPriorityDefaultHigh;
     self.ft8FillHeightConstraint.active = NO;
-    [self appendLog:[NSString stringWithFormat:@"Field Station %@ (Build %@) initialized.", appVer, appBuild]];
+    [self appendLog:[NSString stringWithFormat:@"Field Station %@ (Build %@) initialized.%@", appVer, appBuild,
+                     FSBuildIdentity().length ? [@" Source: " stringByAppendingString:FSBuildIdentity()] : @""]];
     [self appendLog:@"BL20 protocol engine ready: 57600 baud, 8N1, two-ACK header+payload cycle."];
     [self appendLog:@"TimeSync ready: 9600 baud, TM set/query with clock read-back verification."];
     [self refreshPorts:nil];
@@ -3817,7 +3828,7 @@ static NSInteger CWReceiveMode(NSString *command) {
 - (void)showAboutWindow:(id)sender {
     (void)sender;
     if (!self.aboutWindow) {
-        self.aboutWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 575)
+        self.aboutWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 598)
             styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
             backing:NSBackingStoreBuffered defer:NO];
         self.aboutWindow.title = @"About Field Station";
@@ -3847,6 +3858,11 @@ static NSInteger CWReceiveMode(NSString *command) {
         NSTextField *appVer = [self label:[NSString stringWithFormat:@"Version %@ (Build %@, Universal macOS)", infoVer, infoBuild]];
         appVer.textColor = NSColor.secondaryLabelColor;
         appVer.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+
+        NSTextField *buildIdentity = [self label:FSBuildIdentity().length ? [@"Source: " stringByAppendingString:FSBuildIdentity()] : @"Source: not recorded for this build"];
+        buildIdentity.textColor = NSColor.secondaryLabelColor;
+        buildIdentity.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+        buildIdentity.selectable = YES;
 
         NSTextField *hwLabel = [self label:@"Supported Hardware: Lab599 TX-500 Discovery, TX-500MP & TX-500PRO"];
         hwLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
@@ -3933,7 +3949,7 @@ static NSInteger CWReceiveMode(NSString *command) {
         self.aboutWindow.initialFirstResponder = closeBtn;
 
         NSStackView *aboutStack = [NSStackView stackViewWithViews:@[
-            iconView, appName, appVer, hwLabel, authorLabel, callsignLabel, featuresBox, disclaimer, gitBtn, originalBtn, webBtn, closeBtn
+            iconView, appName, appVer, buildIdentity, hwLabel, authorLabel, callsignLabel, featuresBox, disclaimer, gitBtn, originalBtn, webBtn, closeBtn
         ]];
         aboutStack.translatesAutoresizingMaskIntoConstraints = NO;
         aboutStack.orientation = NSUserInterfaceLayoutOrientationVertical;

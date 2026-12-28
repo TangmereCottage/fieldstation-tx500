@@ -70,6 +70,33 @@ int main(void) {
         RenderView(view, bitmap);
         Check(bitmap.bitmapData != NULL, @"rendered bitmap with callsign tags remains valid");
 
+        // Quiet stretches are drawn on the ruler, including a malformed one, without harm.
+        view.clearGaps = @[@{@"low": @1000, @"high": @1200, @"tx": @1075, @"clear": @YES},
+                           @{@"low": @1700, @"high": @1770, @"tx": @1710, @"clear": @NO},
+                           @{@"low": @2000, @"high": @1900, @"tx": @1950, @"clear": @YES}];
+        RenderView(view, bitmap);
+        view.clearGapsDimmed = YES;
+        RenderView(view, bitmap);
+        Check(bitmap.bitmapData != NULL, @"rendered bitmap with quiet stretches marked remains valid");
+
+        // Pressing on a marker takes hold of that marker. The view is 900 points wide and a
+        // box starts at its frequency and is 50 Hz (15 points) wide: 1500 Hz covers x = 450 to
+        // 465, 1200 Hz covers 360 to 375. A press counts within 11.5 points of a box's middle.
+        view.txFrequencyHz = 1500.0f;
+        view.rxFrequencyHz = 1200.0f;
+        Check([view pressAtXTakesTransmitMarker:450.0] && [view pressAtXTakesTransmitMarker:459.0] &&
+              [view pressAtXTakesTransmitMarker:464.0], @"a press on the red box takes the transmit marker");
+        Check(![view pressAtXTakesTransmitMarker:360.0] && ![view pressAtXTakesTransmitMarker:368.0],
+              @"a press on the green box takes the receive marker");
+        Check(![view pressAtXTakesTransmitMarker:470.0] && ![view pressAtXTakesTransmitMarker:100.0],
+              @"a press away from both moves the receive marker, as before");
+        view.txFrequencyHz = 1210.0f;   // 363 to 378, overlapping the receive box at 360 to 375
+        Check([view pressAtXTakesTransmitMarker:371.0] && ![view pressAtXTakesTransmitMarker:368.0],
+              @"where the boxes overlap, the nearer centre wins");
+        view.txFrequencyHz = 1200.0f;
+        Check(![view pressAtXTakesTransmitMarker:367.0], @"with the boxes exactly together, a press moves the receive marker");
+        printf("PASS: a press on the waterfall takes the marker under the pointer\n");
+
         free(magnitudes);
         printf("PASS: FT8 waterfall survived concurrent ingestion, callsign tags overlay, and 1000 render cycles\n");
     }

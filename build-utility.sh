@@ -106,6 +106,9 @@ if [ "${1:-}" = "--test" ] || [ "${1:-}" = "--test-only" ]; then
         Sources/cft8/ft8/constants.c Sources/cft8/ft8/crc.c Sources/cft8/ft8/encode.c Sources/cft8/ft8/decode.c Sources/cft8/ft8/ldpc.c Sources/cft8/ft8/message.c Sources/cft8/ft8/text.c Sources/cft8/fft/kiss_fft.c Sources/cft8/fft/kiss_fftr.c Sources/cft8/common/wave.c Sources/cft8/common/monitor.c \
         -o build/FT8DecoderSafetyTests
     ./build/FT8DecoderSafetyTests
+    clang -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -mmacosx-version-min=12.0 -IHeaders tests/FT8GapFinderTests.c -o build/FT8GapFinderTests
+    ./build/FT8GapFinderTests
     clang -O2 -Wall -Wextra -Wno-unused-parameter -Werror -fobjc-arc \
         -mmacosx-version-min=12.0 -framework Cocoa \
         -IHeaders -ISources \
@@ -194,6 +197,19 @@ for DOC in LICENSE THIRD_PARTY_LICENSES.md README.md; do
     /bin/cp "$DOC" "$APP_NAME/Contents/Resources/$DOC"
 done
 /bin/cp Resources/Info.plist "$APP_NAME/Contents/Info.plist"
+
+# Say in the built app which source it was built from and when, so that a build can be
+# told from the one before it without raising the version. This goes into the app's own
+# copy of Info.plist only; the one in Resources/ stays as committed. "+changes" marks a
+# build made with edits that were not committed.
+BUILD_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+if [ "$BUILD_COMMIT" != "unknown" ] && ! git diff --quiet HEAD 2>/dev/null; then
+    BUILD_COMMIT="$BUILD_COMMIT+changes"
+fi
+BUILD_DATE=$(date "+%Y-%m-%d %H:%M")
+/usr/libexec/PlistBuddy -c "Add :FSBuildCommit string $BUILD_COMMIT" "$APP_NAME/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :FSBuildDate string $BUILD_DATE" "$APP_NAME/Contents/Info.plist"
+echo "==> Build identity: commit $BUILD_COMMIT, built $BUILD_DATE"
 /bin/cp Resources/AppIcon.icns "$APP_NAME/Contents/Resources/AppIcon.icns"
 /bin/cp Resources/tx500_radio.png "$APP_NAME/Contents/Resources/tx500_radio.png"
 /bin/cp Resources/tx500_mp.png "$APP_NAME/Contents/Resources/tx500_mp.png"

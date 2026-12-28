@@ -39,8 +39,21 @@ typedef NS_ENUM(NSInteger, TX500FT8Palette) {
 @property (nonatomic, assign) BOOL showCallsignTags;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary *> *activeStationTags;
 
+/// Places that have been quiet lately, marked along the ruler, best first. Each is a
+/// dictionary with "low" and "high" (the quiet stretch, in Hz), "tx" (where a signal
+/// would go in it) and "clear" (NO if it is only the least busy place there is).
+@property (nonatomic, copy, nullable) NSArray<NSDictionary<NSString *, NSNumber *> *> *clearGaps;
+/// Drawn faintly: a contact is under way and the transmit frequency is not about to move.
+@property (nonatomic, assign) BOOL clearGapsDimmed;
+
 // Click-to-tune callback (isTx = YES if shift-clicked or right-clicked)
 @property (nonatomic, copy, nullable) void (^onFrequencySelected)(float freqHz, BOOL isTx);
+
+/// Which marker a press at this horizontal position (view coordinates) takes hold of:
+/// YES for the red transmit marker, NO for the green receive marker. A press on a
+/// marker's box, or within a few points of it, takes that marker; where the two
+/// overlap, the one whose centre is nearer; anywhere else, the receive marker.
+- (BOOL)pressAtXTakesTransmitMarker:(CGFloat)x;
 
 // Palette Names for UI Pickers
 + (NSArray<NSString *> *)paletteNames;
