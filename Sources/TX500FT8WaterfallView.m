@@ -11,6 +11,8 @@
 #define WF_WIDTH 4096
 #define WF_HEIGHT 300
 #define RULER_HEIGHT 20.0
+// The strip under the ruler that shows how occupied each kind of slot has been.
+#define OCCUPANCY_HEIGHT 50.0
 // An FT8 signal is eight tones 6.25 Hz apart. Its frequency, as the decoder reports it and
 // as the transmit setting means it, is that of the LOWEST tone: the signal lies from there
 // to 50 Hz above. A marker therefore starts at its frequency and extends to the right.
@@ -60,6 +62,7 @@ static NSDictionary<NSAttributedStringKey, id> *TX500WaterfallTextAttributes(CGF
     if (self) {
         _rxFrequencyHz = 1200.0f;
         _txFrequencyHz = 1500.0f;
+        _occupancyEmphasis = -1;
         self.toolTip = @"Drag the red box to choose where you transmit, the green box to choose the station you follow. "
                        @"Clicking elsewhere moves the green box; right-click or Shift-click moves the red one.";
         _palette = TX500FT8PaletteRainbow;
@@ -402,6 +405,112 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
     [self.window invalidateCursorRectsForView:self];
 }
 
+// Where a value on the occupancy curves is drawn, as a fraction of the strip's height.
+// The square root gives the quiet end of the scale, where the choices are made, more room.
+static CGFloat TX500OccupancyHeight(float value) {
+    const float top = 0.40f;
+    float v = value < 0.0f ? 0.0f : (value > top ? top : value);
+    return (CGFloat)sqrtf(v / top);
+}
+
+static NSColor *TX500OccupancyColor(BOOL odd) {
+    // Blue for the even slots, amber for the odd: neither is the green of the receive
+    // marker or the red of the transmit marker.
+    return odd ? [NSColor colorWithCalibratedRed:1.00 green:0.76 blue:0.22 alpha:1.0]
+               : [NSColor colorWithCalibratedRed:0.35 green:0.68 blue:1.00 alpha:1.0];
+}
+
+// How occupied each kind of slot has been: two stepped curves over the same frequency scale
+// as the waterfall below. Low is quiet. The dashed line is the level that counts as a signal;
+// a valley under it is a free place. The triangles are the places Clear TX would choose.
+- (void)drawOccupancyInRect:(NSRect)strip {
+    [[NSColor colorWithCalibratedRed:0.06 green:0.08 blue:0.11 alpha:1.0] setFill];
+    NSRectFill(strip);
+    [[NSColor colorWithCalibratedWhite:1.0 alpha:0.10] setStroke];
+    [NSBezierPath strokeLineFromPoint:NSMakePoint(strip.origin.x, strip.origin.y + 0.5)
+                              toPoint:NSMakePoint(NSMaxX(strip), strip.origin.y + 0.5)];
+
+    const NSUInteger cells = 300;
+    CGFloat base = strip.origin.y + 2.0;
+    CGFloat span = strip.size.height - 6.0;
+    CGFloat step = strip.size.width / (CGFloat)cells;
+    NSDictionary<NSAttributedStringKey, id> *textBase = _rulerTextAttributes ?: @{};
+
+    BOOL anything = NO;
+    for (int kind = 0; kind <= 1; kind++) {
+        NSData *data = kind ? self.occupancyOdd : self.occupancyEven;
+        if (data.length < cells * sizeof(float)) continue;
+        anything = YES;
+        const float *values = (const float *)data.bytes;
+        CGFloat strength = (self.occupancyEmphasis >= 0 && self.occupancyEmphasis != kind) ? 0.25 : 1.0;
+        NSColor *color = TX500OccupancyColor(kind == 1);
+
+        NSBezierPath *line = [NSBezierPath bezierPath];
+        NSBezierPath *area = [NSBezierPath bezierPath];
+        [area moveToPoint:NSMakePoint(strip.origin.x, base)];
+        for (NSUInteger cell = 0; cell < cells; cell++) {
+            CGFloat y = base + TX500OccupancyHeight(values[cell]) * span;
+            CGFloat x0 = strip.origin.x + (CGFloat)cell * step, x1 = x0 + step;
+            if (cell == 0) [line moveToPoint:NSMakePoint(x0, y)]; else [line lineToPoint:NSMakePoint(x0, y)];
+            [line lineToPoint:NSMakePoint(x1, y)];
+            [area lineToPoint:NSMakePoint(x0, y)];
+            [area lineToPoint:NSMakePoint(x1, y)];
+        }
+        [area lineToPoint:NSMakePoint(NSMaxX(strip), base)];
+        [area closePath];
+        [[color colorWithAlphaComponent:0.20 * strength] setFill];
+        [area fill];
+        [[color colorWithAlphaComponent:0.95 * strength] setStroke];
+        line.lineWidth = 1.25;
+        [line stroke];
+
+        // Its name, at the left.
+        NSMutableDictionary<NSAttributedStringKey, id> *nameAttributes = [textBase mutableCopy];
+        nameAttributes[NSForegroundColorAttributeName] = [color colorWithAlphaComponent:strength];
+        [(kind ? @"odd :15 :45" : @"even :00 :30") drawAtPoint:NSMakePoint(strip.origin.x + 6.0, NSMaxY(strip) - (kind ? 26.0 : 14.0))
+                                              withAttributes:nameAttributes];
+    }
+
+    if (!anything) {
+        NSMutableDictionary<NSAttributedStringKey, id> *waiting = [textBase mutableCopy];
+        waiting[NSForegroundColorAttributeName] = [NSColor colorWithCalibratedWhite:1.0 alpha:0.45];
+        [@"Listening. How occupied each kind of slot is appears here after about a minute."
+            drawAtPoint:NSMakePoint(strip.origin.x + 8.0, strip.origin.y + strip.size.height / 2.0 - 6.0) withAttributes:waiting];
+        return;
+    }
+
+    // The level that counts as a signal.
+    if (self.occupancyThreshold > 0.0f) {
+        CGFloat y = base + TX500OccupancyHeight(self.occupancyThreshold) * span;
+        NSBezierPath *dashed = [NSBezierPath bezierPath];
+        [dashed moveToPoint:NSMakePoint(strip.origin.x, y)];
+        [dashed lineToPoint:NSMakePoint(NSMaxX(strip), y)];
+        CGFloat pattern[2] = {4.0, 4.0};
+        [dashed setLineDash:pattern count:2 phase:0.0];
+        dashed.lineWidth = 1.0;
+        [[NSColor colorWithCalibratedWhite:1.0 alpha:0.35] setStroke];
+        [dashed stroke];
+    }
+
+    // The places Clear TX would choose: a triangle over the middle of where the signal would go.
+    for (NSDictionary<NSString *, NSNumber *> *gap in self.clearGaps) {
+        if (!gap[@"clear"].boolValue) continue;
+        BOOL odd = gap[@"kind"].integerValue == 1;
+        CGFloat x = strip.origin.x + (gap[@"tx"].doubleValue + MARKER_WIDTH_HZ / 2.0) / 3000.0 * strip.size.width;
+        CGFloat top = NSMaxY(strip) - (odd ? 13.0 : 2.0);
+        NSBezierPath *triangle = [NSBezierPath bezierPath];
+        [triangle moveToPoint:NSMakePoint(x - 5.5, top)];
+        [triangle lineToPoint:NSMakePoint(x + 5.5, top)];
+        [triangle lineToPoint:NSMakePoint(x, top - 9.0)];
+        [triangle closePath];
+        [[TX500OccupancyColor(odd) colorWithAlphaComponent:self.clearGapsDimmed ? 0.35 : 1.0] setFill];
+        [triangle fill];
+        [[NSColor colorWithCalibratedWhite:0.0 alpha:0.6] setStroke];
+        triangle.lineWidth = 0.75;
+        [triangle stroke];
+    }
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     (void)dirtyRect;
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
@@ -412,7 +521,7 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
     NSRectFill(bounds);
 
     NSRect wfRect = NSMakeRect(bounds.origin.x, bounds.origin.y,
-                               bounds.size.width, bounds.size.height - RULER_HEIGHT);
+                               bounds.size.width, fmax(1.0, bounds.size.height - RULER_HEIGHT - OCCUPANCY_HEIGHT));
 
     // 2. Render Waterfall Bitmap
     [_bufferLock lock];
@@ -514,33 +623,18 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
             withAttributes:textAttrs];
     }
 
-    // Quiet stretches, along the bottom edge of the ruler: a thin bar for the whole stretch,
-    // a heavier one where a signal would go in it. Blue is quiet throughout; amber is only the
-    // least busy place there is. Nothing here covers the waterfall.
-    for (NSDictionary<NSString *, NSNumber *> *gap in self.clearGaps) {
-        CGFloat scale = bounds.size.width / 3000.0;
-        CGFloat low = gap[@"low"].doubleValue * scale, high = gap[@"high"].doubleValue * scale;
-        CGFloat tx = gap[@"tx"].doubleValue * scale;
-        if (high <= low) continue;
-        NSColor *gapColor = gap[@"clear"].boolValue ?
-            [NSColor colorWithCalibratedRed:0.20 green:0.62 blue:1.00 alpha:1.0] :
-            [NSColor colorWithCalibratedRed:0.95 green:0.65 blue:0.10 alpha:1.0];
-        CGFloat strength = self.clearGapsDimmed ? 0.30 : 1.0;
-        CGFloat rulerBottom = bounds.size.height - RULER_HEIGHT;
-        [[gapColor colorWithAlphaComponent:0.45 * strength] setFill];
-        NSRectFillUsingOperation(NSMakeRect(low, rulerBottom, high - low, 2.5), NSCompositingOperationSourceOver);
-        [[gapColor colorWithAlphaComponent:strength] setFill];
-        NSRectFillUsingOperation(NSMakeRect(tx, rulerBottom, MARKER_WIDTH_HZ * scale, 5.0), NSCompositingOperationSourceOver);
-    }
+    // The occupancy strip, between the ruler and the waterfall.
+    [self drawOccupancyInRect:NSMakeRect(bounds.origin.x, NSMaxY(wfRect), bounds.size.width, OCCUPANCY_HEIGHT)];
+    NSRect markerRect = NSMakeRect(wfRect.origin.x, wfRect.origin.y, wfRect.size.width, wfRect.size.height + OCCUPANCY_HEIGHT);
 
     // 4 and 5. The receive and transmit markers. The transmit one is drawn second, so it
     // stays on top where the two meet.
     [self drawMarkerAtFrequency:self.rxFrequencyHz name:@"RX"
                           color:[NSColor colorWithCalibratedRed:0.16 green:0.90 blue:0.42 alpha:1.0]
-                      lineWidth:2.0 waterfall:wfRect bounds:bounds];
+                      lineWidth:2.0 waterfall:markerRect bounds:bounds];
     [self drawMarkerAtFrequency:self.txFrequencyHz name:@"TX"
                           color:[NSColor colorWithCalibratedRed:1.00 green:0.27 blue:0.27 alpha:1.0]
-                      lineWidth:(self.isTransmitting ? 3.5 : 2.0) waterfall:wfRect bounds:bounds];
+                      lineWidth:(self.isTransmitting ? 3.5 : 2.0) waterfall:markerRect bounds:bounds];
 
     // 6. Callsign Tags HUD Overlay
     if (!self.isTransmitting && !self.isTuning && self.showCallsignTags && self.activeStationTags.count > 0) {
@@ -554,7 +648,7 @@ static inline uint32_t ColorForTransmitMagnitude(float magnitude) {
             NSForegroundColorAttributeName: [NSColor colorWithCalibratedRed:0.25 green:0.85 blue:0.45 alpha:1.0]
         };
 
-        CGFloat tagY = bounds.size.height - RULER_HEIGHT - 18.0;
+        CGFloat tagY = NSMaxY(wfRect) - 18.0;
 
         for (NSDictionary *tag in self.activeStationTags) {
             float freq = [tag[@"freq"] floatValue];

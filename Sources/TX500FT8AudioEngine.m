@@ -107,6 +107,7 @@ static dispatch_queue_t TX500FT8DecodeQueue(void) {
     NSUInteger _alcMeterSampleCount;
     NSDate *_lastALCMeterSampleDate;
     NSInteger _lastPowerMeterDots;
+    NSInteger _peakPowerMeterDots;
     BOOL _powerMeterValid;
     BOOL _swrQueryInFlight;
     NSUInteger _swrPollingGeneration;
@@ -1237,6 +1238,7 @@ static OSStatus FT8AudioHardwareDevicesListener(AudioObjectID inObjectID,
     _alcMeterSampleCount = 0;
     _lastALCMeterSampleDate = nil;
     _lastPowerMeterDots = 0;
+    _peakPowerMeterDots = 0;
     _powerMeterValid = NO;
     if (self.onSWRMeterUpdated) self.onSWRMeterUpdated(0, NO);
     if (self.onMicDriveMeterUpdated) self.onMicDriveMeterUpdated(0, NO);
@@ -1549,6 +1551,7 @@ static OSStatus FT8AudioHardwareDevicesListener(AudioObjectID inObjectID,
 - (NSUInteger)alcMeterSampleCount { return _alcMeterSampleCount; }
 - (NSDate *)lastALCMeterSampleDate { return _lastALCMeterSampleDate; }
 - (NSInteger)lastPowerMeterDots { return _lastPowerMeterDots; }
+- (NSInteger)peakPowerMeterDots { return _peakPowerMeterDots; }
 - (BOOL)powerMeterValid { return _powerMeterValid; }
 
 + (BOOL)parseSWRMeterReply:(NSString *)reply rawDots:(NSInteger *)rawDots {
@@ -1681,6 +1684,7 @@ static OSStatus FT8AudioHardwareDevicesListener(AudioObjectID inObjectID,
         _alcMeterSampleCount++;
         _lastALCMeterSampleDate = [NSDate date];
         _lastPowerMeterDots = 15;
+        _peakPowerMeterDots = 15;
         _powerMeterValid = YES;
         if (self.onSWRUpdated) self.onSWRUpdated(simSWR);
         if (self.onSWRMeterUpdated) self.onSWRMeterUpdated(1, YES);
@@ -1770,6 +1774,7 @@ static OSStatus FT8AudioHardwareDevicesListener(AudioObjectID inObjectID,
             } else {
                 mainSelf->_powerMeterValid = YES;
                 mainSelf->_lastPowerMeterDots = dots;
+                mainSelf->_peakPowerMeterDots = MAX(mainSelf->_peakPowerMeterDots, dots);
                 if (mainSelf.onPowerMeterUpdated) mainSelf.onPowerMeterUpdated(dots, YES);
             }
         });

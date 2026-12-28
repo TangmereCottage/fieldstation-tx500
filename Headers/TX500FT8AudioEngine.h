@@ -131,6 +131,8 @@ typedef NS_ENUM(NSInteger, TX500FT8SlotParity) {
 @property (nonatomic, assign, readonly) NSUInteger alcMeterSampleCount;
 @property (nonatomic, strong, readonly, nullable) NSDate *lastALCMeterSampleDate;
 @property (nonatomic, assign, readonly) NSInteger lastPowerMeterDots;
+/// The highest output reading of the transmission in progress, or of the last one.
+@property (nonatomic, assign, readonly) NSInteger peakPowerMeterDots;
 @property (nonatomic, assign, readonly) BOOL powerMeterValid;
 
 // Strict parser for the documented TX-500 RM1dddd; CAT frame.

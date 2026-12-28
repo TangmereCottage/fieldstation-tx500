@@ -70,7 +70,21 @@ int main(void) {
         RenderView(view, bitmap);
         Check(bitmap.bitmapData != NULL, @"rendered bitmap with callsign tags remains valid");
 
-        // Quiet stretches are drawn on the ruler, including a malformed one, without harm.
+        // The occupancy strip: empty, with one curve, with both, and with data too short to draw.
+        RenderView(view, bitmap);
+        float curve[300];
+        for (int i = 0; i < 300; i++) curve[i] = 0.04f + 0.3f * (float)((i / 20) % 2);
+        view.occupancyEven = [NSData dataWithBytes:curve length:sizeof(curve)];
+        view.occupancyThreshold = 0.09f;
+        RenderView(view, bitmap);
+        view.occupancyOdd = [NSData dataWithBytes:curve length:sizeof(curve) / 2];   // too short: ignored
+        RenderView(view, bitmap);
+        view.occupancyOdd = [NSData dataWithBytes:curve length:sizeof(curve)];
+        view.occupancyEmphasis = 1;
+        RenderView(view, bitmap);
+        Check(bitmap.bitmapData != NULL, @"rendered bitmap with the occupancy strip remains valid");
+
+        // The places to transmit are marked in the strip, including a malformed one, without harm.
         view.clearGaps = @[@{@"low": @1000, @"high": @1200, @"tx": @1075, @"clear": @YES},
                            @{@"low": @1700, @"high": @1770, @"tx": @1710, @"clear": @NO},
                            @{@"low": @2000, @"high": @1900, @"tx": @1950, @"clear": @YES}];

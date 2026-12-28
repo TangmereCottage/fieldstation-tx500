@@ -39,9 +39,20 @@ typedef NS_ENUM(NSInteger, TX500FT8Palette) {
 @property (nonatomic, assign) BOOL showCallsignTags;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary *> *activeStationTags;
 
-/// Places that have been quiet lately, marked along the ruler, best first. Each is a
+/// How occupied the band has been lately in each kind of slot, drawn as two curves in a
+/// strip between the ruler and the waterfall: 300 floats each, one for every 10 Hz from 0
+/// to 3000, on the waterfall's own scale. nil until enough has been heard.
+@property (nonatomic, copy, nullable) NSData *occupancyEven;
+@property (nonatomic, copy, nullable) NSData *occupancyOdd;
+/// The level on those curves that counts as a signal: drawn as a dashed line.
+@property (nonatomic, assign) float occupancyThreshold;
+/// -1 while either kind of slot may be used; 0 or 1 once ours are settled, and the other curve fades.
+@property (nonatomic, assign) NSInteger occupancyEmphasis;
+
+/// Places that have been quiet lately, marked with a triangle in that strip, best first. Each is a
 /// dictionary with "low" and "high" (the quiet stretch, in Hz), "tx" (where a signal
-/// would go in it) and "clear" (NO if it is only the least busy place there is).
+/// would go in it), "clear" (NO if it is only the least busy place there is), "kind" (0 for the
+/// even slots, 1 for the odd) and "single" (YES when only one kind is being shown).
 @property (nonatomic, copy, nullable) NSArray<NSDictionary<NSString *, NSNumber *> *> *clearGaps;
 /// Drawn faintly: a contact is under way and the transmit frequency is not about to move.
 @property (nonatomic, assign) BOOL clearGapsDimmed;

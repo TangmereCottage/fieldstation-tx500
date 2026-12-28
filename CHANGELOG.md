@@ -2,13 +2,25 @@
 
 ## Unreleased
 
+### The FT8 screen
+
+- **Answering a station by double-clicking it sent every call on top of that station** unless the click came within its own 15 seconds. The app took a slot of its own, in which the station is never heard, for a missed reply, and moved the call into the station's slot. It now stays in the opposite slot
+- Below the waterfall there are three panels, each about one thing. Left, the band: everything decoded. Middle, what the app is doing and why, in words: this console used to sit at the bottom of the narrow right-hand panel, where its lines wrapped every four words. Right, the station being worked, with the messages on its frequency under it
+- **Abort QSO** stands beside Call CQ. Auto-Hunter, and the six buttons that send the messages of a contact one at a time by hand, moved into a **More** panel
+- The button that calls CQ is labelled **Call CQ**. It was labelled ENABLE TX, which read as a switch to turn on before answering a station; pressing it called CQ. The status beside it now says what to do next: "double-click a CQ to answer it, or press Call CQ"
+- Band Activity leads with signal strength, distance and the message. The time column is gone: every row of a slot carried the same time, and the line between slots gives it once
+- The callsign fields are wide enough for a callsign with a suffix, and the page is titled "FT8 / FT4"
+- The main bar holds only what is used while operating: start and stop, mode, band, Clear TX, Tune, Call CQ, the level meter and the transmit readings. Seventeen controls that are set once and left (the sound device, simulation, power, DIG gain, Auto-ALC, the frequencies by number, Lock, Fake It, the slots, and the waterfall's palette, gain, floor and callsign tags) moved into one **Setup** panel, grouped by purpose. They are the same controls with the same actions. The separate Set MHz button is gone: Custom… in the band menu opens the same editor
+
 ### The FT8 waterfall
 
 - The receive and transmit markers are bright outlined boxes with a labelled tab on the ruler giving the frequency. They were thin dark brackets that disappeared against the waterfall
 - A marker now covers the 50 Hz its signal occupies, starting at its frequency. It was drawn centred on the frequency, so half the signal lay outside it and a gap that looked clear could overlap the station above
 - Pressing on a marker and dragging moves that marker. Before, a plain drag always moved the receive marker, and the transmit marker needed a right-click
-- The app suggests where to transmit. It remembers what was heard in the last two minutes, decoded signals and energy on the waterfall alike, separately for the two kinds of slot, and marks the stretches that stayed quiet along the ruler in blue. **Clear TX** moves the transmit frequency to the widest one. It is moved only when the button is pressed, never during a contact, and it knows only what this receiver hears
-- The finder was tested on made-up bands. It has not yet been compared with a real one
+- A strip between the ruler and the waterfall shows how occupied the band has been in the last minute, as two curves on the waterfall's own frequency scale: blue for the even slots, amber for the odd. Stations transmit in one kind of slot or the other, and a frequency matters only in the kind you transmit in. A station that was decoded shows as a bump even when too weak to see on the waterfall. A dashed line marks the level that counts as a signal, set from the band itself in each slot
+- **Clear TX** moves the transmit frequency to the quietest place where nothing was heard in the last minute: in both kinds of slot if there is one, otherwise in the emptier kind, or in the slots already in use once a call has begun. Triangles in the strip mark the candidates. The frequency is moved only when the button is pressed, never during a transmission, and all of this knows only what this receiver hears
+- In Band Activity, the distance column now comes third and the time offset (DT) last
+- The finder was tested on made-up bands and reworked three times against a full 40 m band in the evening: it first counted noise speckle as signals, then required a place to be quiet for two whole minutes, then used a fixed level for "a signal" that the band's own background exceeded
 
 ### FT8 with a callsign that is not a standard one
 
@@ -21,6 +33,13 @@
 
 - A call now counts as unanswered only if it was transmitted. A QSO started too late for its slot used to lose its first attempt before anything went out, so three attempts were two
 - The default is five transmissions per station, up from three. A QSO in which nothing is transmitted for four slots is dropped with a message saying so
+- The output power left on screen after a transmission is the highest reading of that transmission, labelled **Last OUT**. It was the final sample, often taken as the signal ramped down, and read far too low
+- Band Activity has no Grid column (a CQ carries its grid in the message); Country has the width instead. The table of the station's frequency shows minutes and seconds, so its messages fit
+- The **Auto-CQ** button is gone: it did what Call CQ does. **Call CQ** stops after the number of calls shown beside it, and says so. It used to call until halted, whatever that number was
+- The console prints the state when it changes, not twice in every slot
+- The row under the waterfall is gone. Its status line is beside Tune, and Alerts and More are beside Setup; the tables are taller by its height
+- A station calling you is announced in the console and with the alert sound, whatever the app is doing. If you are working someone else it is answered when that contact ends or is given up; if a run of CQs ended unanswered in the last five minutes it is answered at once. After Halt TX or Abort QSO nothing is sent by itself
+- A saved limit of three calls per station, the old default, is raised to five once
 
 ## 1.0 (2026-12-27)
 

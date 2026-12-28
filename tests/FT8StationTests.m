@@ -1001,6 +1001,7 @@ int main(int argc, const char * argv[]) {
         autoEng.maxReplyAttempts = 2;
         TX500FT8Message *lateCQ = [TX500FT8Message messageWithRawText:@"CQ K1ABC FN42" freqHz:900 snrDb:-8 dt:0.1
                                                               myCall:@"EP2AES" myGrid:@"KM35"];
+        lateCQ.slotParity = 0; // heard in an even slot, whatever the clock says now
         [autoEng engageStation:lateCQ];
         AssertTrue([autoEng.activeDXCall isEqualToString:@"K1ABC"], @"Engaged K1ABC for the attempt-counting test");
         [autoEng processDecodedSlot:@[] parity:0];
@@ -1017,15 +1018,40 @@ int main(int argc, const char * argv[]) {
         // without waiting for ever, and not before the fourth.
         TX500FT8Message *silentCQ = [TX500FT8Message messageWithRawText:@"CQ W2XYZ FN20" freqHz:1300 snrDb:-9 dt:0.1
                                                                 myCall:@"EP2AES" myGrid:@"KM35"];
+        silentCQ.slotParity = 0; // heard in an even slot, whatever the clock says now
         [autoEng engageStation:silentCQ];
         AssertTrue([autoEng.activeDXCall isEqualToString:@"W2XYZ"], @"Engaged W2XYZ for the nothing-sent test");
-        for (int slot = 0; slot < 3; slot++) [autoEng processDecodedSlot:@[] parity:slot % 2];
+        // The station's own slots are the ones that count; ours, between them, say nothing.
+        for (int slot = 0; slot < 3; slot++) {
+            [autoEng processDecodedSlot:@[] parity:0];
+            [autoEng processDecodedSlot:@[] parity:1];
+        }
         AssertTrue([autoEng.activeDXCall isEqualToString:@"W2XYZ"], @"Three slots with nothing sent: still waiting to call");
-        [autoEng processDecodedSlot:@[] parity:1];
+        [autoEng processDecodedSlot:@[] parity:0];
         AssertTrue(autoEng.activeDXCall.length == 0 && autoEng.qsoPhase == TX500FT8QSOPhaseIdle, @"Four slots with nothing sent: the QSO is dropped");
         autoEng.maxReplyAttempts = savedMaxReplyAttempts;
         [audioEng disarmTransmit];
         NSLog(@"PASS: unanswered calls are counted only when sent, and a QSO that never transmits is dropped after four slots.");
+
+        // A station heard in even slots is answered in odd ones, and stays answered there.
+        // Double-clicked after its slot ended, the next decode is of an odd slot, where it
+        // is never heard: that once moved the call into the station's own slot.
+        TX500FT8Message *slotCQ = [TX500FT8Message messageWithRawText:@"CQ N3DEF FM19" freqHz:1500 snrDb:-7 dt:0.1
+                                                              myCall:@"EP2AES" myGrid:@"KM35"];
+        [autoEng processDecodedSlot:@[slotCQ] parity:0];
+        [autoEng engageStation:slotCQ];
+        AssertTrue([autoEng.activeDXCall isEqualToString:@"N3DEF"] && audioEng.txSlotParity == TX500FT8SlotParityOdd,
+                   @"A station heard in even slots is called in odd ones");
+        [autoEng processDecodedSlot:@[] parity:1];
+        AssertTrue(audioEng.isTransmitArmed && audioEng.txSlotParity == TX500FT8SlotParityOdd,
+                   @"A decode of our own slot does not move the call into the station's slot");
+        [autoEng noteTransmittedText:audioEng.queuedTxMessage];
+        [autoEng processDecodedSlot:@[] parity:0];
+        AssertTrue(audioEng.isTransmitArmed && audioEng.txSlotParity == TX500FT8SlotParityOdd,
+                   @"An unanswered call is repeated in the same kind of slot");
+        [autoEng abortQSO];
+        [audioEng disarmTransmit];
+        NSLog(@"PASS: a call stays in the slot opposite the station's, whenever the station was chosen.");
 
         // Replies to a non-standard callsign arrive with it in angle brackets, a
         // hash the decoder has resolved. They are still replies to this station.

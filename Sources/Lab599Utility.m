@@ -2721,7 +2721,7 @@ static NSInteger CWReceiveMode(NSString *command) {
             @9: @"Feedback & Bug Reports",
             @10: @"CW Station & Semi-Automated QSO Studio (Radio Audio & CAT)",
             @11: @"Live Audio Monitor & DSP Studio",
-            @12: @"FT8 / FT4 Digital Mode Studio & Autonomous Operating Co-Pilot",
+            @12: @"FT8 / FT4",
             @13: @"Logbook & Cloud",
             @14: @"Voice Keyer · Auto-CQ & Live Replies",
             @15: @"Station · Frequencies, Profiles & Controls",

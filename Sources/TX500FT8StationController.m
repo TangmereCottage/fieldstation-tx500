@@ -429,6 +429,10 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 @property (nonatomic, strong) NSTextField *txFreqField;
 @property (nonatomic, strong) NSButton *lockFreqsButton;
 @property (nonatomic, strong) NSButton *clearTxButton;
+@property (nonatomic, strong) NSButton *setupButton;
+@property (nonatomic, strong) NSButton *moreButton;
+@property (nonatomic, strong) NSPopover *morePopover;
+@property (nonatomic, strong) NSPopover *setupPopover;
 @property (nonatomic, strong) NSButton *armTxButton;
 @property (nonatomic, strong) NSButton *fakeItCheckbox;
 @property (nonatomic, strong) NSButton *tuneButton;
@@ -459,6 +463,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
 // UI Components - Autonomous Algorithms Banner
 @property (nonatomic, strong) NSButton *autoCQButton;
 @property (nonatomic, strong) NSStepper *autoCQStepper;
+@property (nonatomic, copy) NSString *lastConsoleStateText;
 @property (nonatomic, strong) NSTextField *autoCQCountLabel;
 @property (nonatomic, strong) NSTextField *autoCQStatusLabel;
 @property (nonatomic, strong) NSButton *autoHunterButton;
@@ -641,7 +646,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
     BOOL _gapSlotOpen;          // a slot is being listened to
     NSInteger _gapSlotParity;   // which kind it is
     BOOL _gapSlotTainted;       // we transmitted in it: its waterfall was not the band
-    NSInteger _gapSlotRows;     // waterfall rows seen since it began
+    double _gapSlotSeconds;     // how far into it we are
 }
 
 - (instancetype)init {
@@ -726,7 +731,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
         (void)progress;
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
-        [strongSelf gapFinderNoteSlotParity:parity];
+        [strongSelf gapFinderNoteSlotParity:parity seconds:slotSec];
         // The engine ticks every 10 ms to start transmissions on time. Everything below shows
         // tenths of a second and a handful of states, so it is redrawn when one of those
         // changes (ten times a second), not a hundred times a second.
@@ -847,6 +852,15 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
                 strongSelf.swrLabel.stringValue = [NSString stringWithFormat:@"Last SWR: %.1f:1 (%ld/30)",
                                                    lastSWR, (long)strongSelf.audioEngine.lastSWRMeterDots];
                 strongSelf.swrLabel.toolTip = @"Last CAT-confirmed RM1 antenna reading from the preceding transmission. It remains visible while receiving.";
+            }
+            if (strongSelf.audioEngine.powerMeterValid) {
+                // The reading left on screen used to be the final sample, which is often
+                // taken as the signal ramps down and reads far below the power that was sent.
+                NSInteger pdots = strongSelf.audioEngine.peakPowerMeterDots;
+                strongSelf.powerMeterLabel.stringValue = [NSString stringWithFormat:@"Last OUT: %ld/30 (≈%.1fW)",
+                                                          (long)pdots, pdots * 0.5];
+                strongSelf.powerMeterLabel.textColor = [NSColor secondaryLabelColor];
+                strongSelf.powerMeterLabel.toolTip = @"The highest output the radio reported during the last transmission (SM0, about 0.5 W per dot).";
             }
             if (strongSelf.audioEngine.micDriveMeterValid) {
                 NSInteger mdots = strongSelf.audioEngine.lastMicDriveMeterDots;
@@ -1031,7 +1045,11 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
                     strongSelf.txMessageButtons[i].state = (i == (NSUInteger)(step - 1)) ? NSControlStateValueOn : NSControlStateValueOff;
                 }
             }
-            [strongSelf appendToQSOConsole:[NSString stringWithFormat:@"~ State: %@", statusText]];
+            // The engine reports its state every slot; the console says it once, when it changes.
+            if (![statusText isEqualToString:strongSelf.lastConsoleStateText]) {
+                strongSelf.lastConsoleStateText = statusText;
+                [strongSelf appendToQSOConsole:[NSString stringWithFormat:@"~ State: %@", statusText]];
+            }
         });
     };
 
@@ -1685,7 +1703,7 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
         !self.autoEngine.isAutoHunterActive && !self.autoEngine.isQSOActive && !self.audioEngine.isTransmitting &&
         !self.audioEngine.isReceiveRecoveryPending && !self.audioEngine.isReceiveRecoveryStalled &&
         !self.audioEngine.isWaitingForAudioDevice);
-    NSString *state = self.audioEngine.isMonitoring ? @"Listening · TX disabled" : @"Stopped · TX disabled";
+    NSString *state = self.audioEngine.isMonitoring ? @"Listening · double-click a CQ to answer it, or press Call CQ" : @"Stopped · press Start FT8 to listen";
     NSColor *color = NSColor.secondaryLabelColor;
     if (self.audioEngine.isWaitingForAudioDevice) { state = @"WAITING FOR RADIO AUDIO · sound device disconnected · resumes by itself"; color = NSColor.systemOrangeColor; }
     if (self.audioEngine.isTransmitArmed) state = @"TX enabled · waiting for the next slot";
@@ -1696,8 +1714,8 @@ static NSString * const kFT8CustomBandTitle = @"Custom…";
     if (self.audioEngine.isSimulationMode) state = [@"SIMULATION · No RF · " stringByAppendingString:state];
     self.operatingStateLabel.stringValue = state;
     self.operatingStateLabel.textColor = color;
-    self.armTxButton.toolTip = @"Enable TX arms scheduled digital messages. Halt TX stops the QSO, CQ and Hunter, disarms transmission and requests RX while monitoring continues. Esc also requests a stop. WAIT RX/CHECK RX is not a confirmed receive state.";
-    NSString *title = @"ENABLE TX";
+    self.armTxButton.toolTip = @"Call CQ starts calling CQ in the next slot. To answer a station instead, double-click its line in Band Activity: nothing needs pressing first. Halt TX stops the QSO, CQ and Hunter, disarms transmission and requests RX while monitoring continues. Esc also requests a stop. WAIT RX/CHECK RX is not a confirmed receive state.";
+    NSString *title = @"CALL CQ";   // with nothing in progress, this button calls CQ: it was labelled ENABLE TX
     BOOL txWorkflowActive = self.audioEngine.isTransmitArmed ||
                             self.audioEngine.isTuning ||
                             self.audioEngine.isTransmitting ||
@@ -2014,15 +2032,15 @@ static NSView *MakeFT8FlexSpacer(void) {
 
     self.clearTxButton = [NSButton buttonWithTitle:@"Clear TX" target:self action:@selector(moveTxToClearFrequency:)];
     self.clearTxButton.bezelStyle = NSBezelStyleInline;
-    self.clearTxButton.toolTip = @"Move the transmit frequency to the widest stretch that has been quiet for the last two minutes, in the slots you would transmit in. "
-                                 @"The blue bars on the waterfall's ruler show the candidates. It knows only what this receiver hears: a frequency clear here can be busy where you are heard.";
+    self.clearTxButton.toolTip = @"Move the transmit frequency to a stretch where nothing has been heard for the last minute, in the slots you would transmit in. "
+                                 @"The strip above the waterfall shows how occupied each kind of slot has been, blue for the even slots (:00 and :30) and amber for the odd ones (:15 and :45), with a triangle at each candidate. It knows only what this receiver hears: a frequency clear here can be busy where you are heard.";
 
     self.tuneButton = [NSButton buttonWithTitle:@"Tune" target:self action:@selector(toggleTune:)];
     self.tuneButton.bezelStyle = NSBezelStyleRounded;
     self.tuneButton.toolTip = @"Send a continuous test tone at the selected TX audio frequency for at most 15 seconds. This keys the radio in live mode. Stop Tone stops only this carrier; Stop FT8/FT4 stops the whole digital station.";
     [self.tuneButton.widthAnchor constraintEqualToConstant:86].active = YES;
 
-    self.armTxButton = [TX500FT8StateButton buttonWithTitle:@"ENABLE TX" target:self action:@selector(toggleArmTx:)];
+    self.armTxButton = [TX500FT8StateButton buttonWithTitle:@"CALL CQ" target:self action:@selector(toggleArmTx:)];
     ((TX500FT8StateButton *)self.armTxButton).transmitControl = YES;
     self.armTxButton.bezelStyle = NSBezelStyleRounded;
     [self.armTxButton.widthAnchor constraintEqualToConstant:86].active = YES;
@@ -2106,29 +2124,39 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.fakeItCheckbox = [NSButton checkboxWithTitle:@"Fake It" target:self action:@selector(toggleFakeIt:)];
     self.fakeItCheckbox.state = self.audioEngine.splitFakeItEnabled ? NSControlStateValueOn : NSControlStateValueOff;
 
+    // The main bar holds what is used while operating. What is set once and left (the sound
+    // device, levels, slots, the waterfall's look) is one click away, behind Setup.
+    self.setupButton = [NSButton buttonWithTitle:@"Setup…" target:self action:@selector(showSetup:)];
+    self.setupButton.bezelStyle = NSBezelStyleRounded;
+    self.setupButton.toolTip = @"The sound device, transmit levels, frequencies by number, slots and the waterfall's appearance.";
+
     NSStackView *row1Stack = [NSStackView stackViewWithViews:@[
-        self.startStopButton, self.modeSegment, self.bandPopup, self.dialFreqLabel, self.customFrequencyButton,
+        self.startStopButton, self.modeSegment, self.bandPopup, self.dialFreqLabel,
         MakeFT8FlexSpacer(),
-        self.audioInPopup, self.audioLevelMeter, self.simCheckbox
+        self.audioLevelMeter, self.setupButton
     ]];
     row1Stack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row1Stack.alignment = NSLayoutAttributeCenterY;
     row1Stack.spacing = 6;
 
     // Row 2: Audio Offsets, Lock, Radio Power/DIG, Parity, Fake It <--spacer--> Tune, Enable/Halt TX
+    // Abort QSO gives up the contact in progress. It stood in the right-hand panel, under a
+    // list of message buttons; it belongs beside the button that starts one.
+    self.abortButton = [NSButton buttonWithTitle:@"Abort QSO" target:self action:@selector(abortClicked:)];
+    self.abortButton.bezelStyle = NSBezelStyleRounded;
+    [self.abortButton.widthAnchor constraintEqualToConstant:90].active = YES;
+
     NSStackView *row2Stack = [NSStackView stackViewWithViews:@[
-        rxLbl, self.rxFreqField, txLbl, self.txFreqField, self.lockFreqsButton, self.clearTxButton,
-        rfPowerLabel, self.rfPowerPopup, digGainLabel, digGainControls,
-        self.txParitySegment, self.fakeItCheckbox,
+        self.clearTxButton, self.tuneButton,
         MakeFT8FlexSpacer(),
-        self.tuneButton, self.armTxButton
+        self.abortButton, self.armTxButton
     ]];
     row2Stack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row2Stack.alignment = NSLayoutAttributeCenterY;
     row2Stack.spacing = 6;
 
     // Row 3: Live Radio Meters & Auto-ALC <--spacer--> Operating State
-    self.operatingStateLabel = [NSTextField wrappingLabelWithString:@"Stopped · TX disabled"];
+    self.operatingStateLabel = [NSTextField wrappingLabelWithString:@"Stopped · press Start FT8 to listen"];
     self.operatingStateLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
     self.operatingStateLabel.alignment = NSTextAlignmentRight;
     self.operatingStateLabel.preferredMaxLayoutWidth = 340.0;
@@ -2137,7 +2165,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.armTxButton.toolTip = @"Arm or Halt FT8/FT4 transmission. Halt TX cancels transmit while keeping digital monitoring active.";
 
     NSStackView *metersRow = [NSStackView stackViewWithViews:@[
-        self.powerMeterLabel, self.micDriveLabel, self.alcLabel, self.swrLabel, self.autoLevelCheckbox,
+        self.powerMeterLabel, self.micDriveLabel, self.alcLabel, self.swrLabel,
         MakeFT8FlexSpacer(),
         self.operatingStateLabel
     ]];
@@ -2232,27 +2260,62 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.collapseWaterfallButton.font = [NSFont systemFontOfSize:9.5 weight:NSFontWeightMedium];
     self.collapseWaterfallButton.toolTip = @"Collapse waterfall to expand decode tables";
 
-    NSStackView *dspStack = [NSStackView stackViewWithViews:@[
-        self.palettePopup, gainLbl, self.gainSlider, contrastLbl, self.contrastSlider
-    ]];
-    dspStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    dspStack.spacing = 6;
-    dspStack.alignment = NSLayoutAttributeCenterY;
-
     NSStackView *panOptions = [NSStackView stackViewWithViews:@[
-        self.callsignTagsCheckbox, self.collapseWaterfallButton, self.liveUtcLabel
+        self.collapseWaterfallButton, self.liveUtcLabel
     ]];
     panOptions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     panOptions.alignment = NSLayoutAttributeCenterY;
     panOptions.spacing = 8;
     NSStackView *panHeader = [NSStackView stackViewWithViews:@[
-        panHeaderLeft, MakeFT8FlexSpacer(), dspStack, MakeFT8FlexSpacer(), panOptions
+        panHeaderLeft, MakeFT8FlexSpacer(), panOptions
     ]];
     panHeader.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     panHeader.alignment = NSLayoutAttributeCenterY;
     panHeader.spacing = 8;
     panHeader.translatesAutoresizingMaskIntoConstraints = NO;
     [panadapterBox.contentView addSubview:panHeader];
+
+    // The Setup panel: everything that is set once and left, grouped by what it is for.
+    // These are the same controls that used to stand on the main bar and the waterfall's
+    // header, with the same actions; only where they are shown has changed.
+    NSView *(^setupRow)(NSString *, NSArray<NSView *> *) = ^NSView *(NSString *title, NSArray<NSView *> *views) {
+        NSTextField *heading = [NSTextField labelWithString:title];
+        heading.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
+        heading.textColor = NSColor.secondaryLabelColor;
+        [heading.widthAnchor constraintEqualToConstant:96].active = YES;
+        NSStackView *row = [NSStackView stackViewWithViews:[@[heading] arrayByAddingObjectsFromArray:views]];
+        row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        row.alignment = NSLayoutAttributeCenterY;
+        row.spacing = 6;
+        return row;
+    };
+    NSTextField *slotsHint = [NSTextField labelWithString:@"Auto follows the station you answer. Even or Odd fixes the slots your CQ goes out in."];
+    slotsHint.font = [NSFont systemFontOfSize:10.5];
+    slotsHint.textColor = NSColor.secondaryLabelColor;
+    NSStackView *setupStack = [NSStackView stackViewWithViews:@[
+        setupRow(@"Radio audio", @[self.audioInPopup, self.simCheckbox]),
+        setupRow(@"Transmit level", @[rfPowerLabel, self.rfPowerPopup, digGainLabel, digGainControls, self.autoLevelCheckbox]),
+        setupRow(@"Frequencies", @[rxLbl, self.rxFreqField, txLbl, self.txFreqField, self.lockFreqsButton, self.fakeItCheckbox]),
+        setupRow(@"Slots", @[self.txParitySegment, slotsHint]),
+        setupRow(@"Waterfall", @[self.palettePopup, gainLbl, self.gainSlider, contrastLbl, self.contrastSlider, self.callsignTagsCheckbox])
+    ]];
+    setupStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    setupStack.alignment = NSLayoutAttributeLeading;
+    setupStack.spacing = 10;
+    setupStack.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView *setupContent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 640, 190)];
+    [setupContent addSubview:setupStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [setupStack.topAnchor constraintEqualToAnchor:setupContent.topAnchor constant:14],
+        [setupStack.leadingAnchor constraintEqualToAnchor:setupContent.leadingAnchor constant:14],
+        [setupStack.trailingAnchor constraintLessThanOrEqualToAnchor:setupContent.trailingAnchor constant:-14],
+        [setupStack.bottomAnchor constraintEqualToAnchor:setupContent.bottomAnchor constant:-14]
+    ]];
+    NSViewController *setupController = [[NSViewController alloc] init];
+    setupController.view = setupContent;
+    self.setupPopover = [[NSPopover alloc] init];
+    self.setupPopover.behavior = NSPopoverBehaviorSemitransient;
+    self.setupPopover.contentViewController = setupController;
 
     // Slot Progress View inside panadapterBox
     self.slotProgressView = [[TX500FT8SlotProgressView alloc] initWithFrame:NSZeroRect];
@@ -2267,7 +2330,7 @@ static NSView *MakeFT8FlexSpacer(void) {
 
     // Tall enough to read traces under the callsign tags; one step below the
     // decode area's own preferred height so a short window shrinks this first.
-    NSLayoutConstraint *wfHeight = [self.waterfallView.heightAnchor constraintEqualToConstant:140];
+    NSLayoutConstraint *wfHeight = [self.waterfallView.heightAnchor constraintEqualToConstant:190];   // 140 for the ruler and waterfall, 50 for the occupancy strip
     wfHeight.priority = NSLayoutPriorityDefaultHigh - 10;
 
     self.panadapterExpandedBottomConstraint = [self.waterfallView.bottomAnchor constraintEqualToAnchor:panadapterBox.contentView.bottomAnchor constant:-5];
@@ -2289,7 +2352,7 @@ static NSView *MakeFT8FlexSpacer(void) {
         [self.waterfallView.trailingAnchor constraintEqualToAnchor:panadapterBox.contentView.trailingAnchor constant:-8],
         self.panadapterExpandedBottomConstraint,
         wfHeight,
-        [self.waterfallView.heightAnchor constraintGreaterThanOrEqualToConstant:58]
+        [self.waterfallView.heightAnchor constraintGreaterThanOrEqualToConstant:108]
     ]];
 
     // --- 4. Autonomous Algorithms HUD Box ---
@@ -2313,9 +2376,10 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.autoCQStepper.integerValue = 10;
     self.autoCQStepper.target = self;
     self.autoCQStepper.action = @selector(autoCQStepperChanged:);
+    self.autoCQStepper.toolTip = @"How many times Call CQ calls before it stops by itself. 1 to 50.";
 
     self.autoCQCountLabel = [NSTextField labelWithString:@"(10)"];
-    self.autoCQStatusLabel = [NSTextField labelWithString:@"📡 Auto-CQ: Idle"];
+    self.autoCQStatusLabel = [NSTextField labelWithString:@"CQ: Idle"];
     self.autoCQStatusLabel.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium];
     self.autoCQStatusLabel.textColor = [NSColor colorWithCalibratedRed:0.08 green:0.55 blue:0.20 alpha:1.0];
     self.autoCQStatusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -2346,31 +2410,30 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.soundAlertsButton.toolTip = @"Choose and preview Digital contact sounds and a safe listening output.";
     [self.soundAlertsButton.widthAnchor constraintEqualToConstant:88].active = YES;
 
-    NSStackView *cqRow = [NSStackView stackViewWithViews:@[
-        self.autoCQButton, self.autoCQStepper, self.autoCQCountLabel, self.autoCQStatusLabel
-    ]];
-    cqRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    cqRow.alignment = NSLayoutAttributeCenterY;
-    cqRow.spacing = 6;
-    NSStackView *hunterRow = [NSStackView stackViewWithViews:@[
-        self.autoHunterButton, self.hunterCriteriaPopup, self.autoHunterStatusLabel, self.soundAlertsButton
-    ]];
-    hunterRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    hunterRow.alignment = NSLayoutAttributeCenterY;
-    hunterRow.spacing = 6;
-    NSStackView *algoStack = [NSStackView stackViewWithViews:@[cqRow, MakeFT8FlexSpacer(), hunterRow]];
-    algoStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    algoStack.alignment = NSLayoutAttributeCenterY;
-    algoStack.spacing = 8;
-    algoStack.translatesAutoresizingMaskIntoConstraints = NO;
-    [algoBox.contentView addSubview:algoStack];
+    // There was an Auto-CQ button here. It did what Call CQ does, so it is gone, and the
+    // number of calls stands beside Call CQ. The button itself is kept, out of view, for the
+    // code that sets its title.
+    self.autoCQCountLabel.stringValue = @"× 10";
+    self.autoCQCountLabel.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+    self.autoCQCountLabel.textColor = NSColor.secondaryLabelColor;
+    self.autoCQCountLabel.toolTip = self.autoCQStepper.toolTip;
+    [row2Stack addArrangedSubview:self.autoCQCountLabel];
+    [row2Stack addArrangedSubview:self.autoCQStepper];
+    // Auto-Hunter, and the buttons for sending each message of a contact by hand, are behind
+    // More: they are there for whoever wants them and out of the way of whoever does not.
+    self.moreButton = [NSButton buttonWithTitle:@"More…" target:self action:@selector(showMore:)];
+    self.moreButton.bezelStyle = NSBezelStyleRounded;
+    self.moreButton.toolTip = @"Auto-Hunter, and sending the messages of a contact one at a time by hand.";
 
-    [NSLayoutConstraint activateConstraints:@[
-        [algoStack.leadingAnchor constraintEqualToAnchor:algoBox.contentView.leadingAnchor constant:8],
-        [algoStack.trailingAnchor constraintEqualToAnchor:algoBox.contentView.trailingAnchor constant:-8],
-        [algoStack.topAnchor constraintEqualToAnchor:algoBox.contentView.topAnchor constant:5],
-        [algoStack.bottomAnchor constraintEqualToAnchor:algoBox.contentView.bottomAnchor constant:-5]
-    ]];
+    // This box was a row of its own under the waterfall. What is left of it fits in the bar
+    // at the top: how the calling is going beside Tune, Alerts and More beside Setup. The box
+    // stays, empty and without height, because the Full Height switch moves it about.
+    [row2Stack insertArrangedSubview:self.autoCQStatusLabel atIndex:2];
+    [row1Stack insertArrangedSubview:self.soundAlertsButton atIndex:row1Stack.arrangedSubviews.count - 1];
+    [row1Stack insertArrangedSubview:self.moreButton atIndex:row1Stack.arrangedSubviews.count - 1];
+    algoBox.borderWidth = 0.0;
+    algoBox.fillColor = NSColor.clearColor;
+    [algoBox.heightAnchor constraintEqualToConstant:0].active = YES;
 
     // --- 5. Main Workstation Container (Split Left / Right) ---
     self.workstationSplitView = [[TX500FT8WorkstationSplitView alloc] initWithFrame:NSZeroRect];
@@ -2585,15 +2648,18 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.bandActivityTableView.toolTip = @"Double-click a decoded CQ to call that station manually. An unfinished QSO is never interrupted.";
     [self setupTableContextMenu:self.bandActivityTableView];
 
-    [self addColumnToTable:self.bandActivityTableView title:@"Time" identifier:kColTime width:72];
-    [self addColumnToTable:self.bandActivityTableView title:@"dB" identifier:kColSNR width:44];
-    [self addColumnToTable:self.bandActivityTableView title:@"DT" identifier:kColDT width:48];
-    [self addColumnToTable:self.bandActivityTableView title:@"Freq" identifier:kColFreq width:58];
-    [self addColumnToTable:self.bandActivityTableView title:@"Message" identifier:kColMsg width:230];
-    [self addColumnToTable:self.bandActivityTableView title:@"Country" identifier:kColCountry width:175];
-    [self addColumnToTable:self.bandActivityTableView title:@"Grid" identifier:kColGrid width:58];
-    [self addColumnToTable:self.bandActivityTableView title:@"Dist" identifier:kColDistance width:70];
-    self.bandActivityTableView.autosaveName = @"TX500.FT8.BandActivity.Columns.v4";
+    // Strength, distance and the message itself come first: they are what a station is chosen
+    // by. There is no time column: every row of a slot carried the same time, and the line
+    // that separates the slots gives it once.
+    // There is no Grid column either: a CQ carries its grid in the message, and the distance
+    // beside it is worked out from that grid. Its width went to Country, which was cut short.
+    [self addColumnToTable:self.bandActivityTableView title:@"dB" identifier:kColSNR width:40];
+    [self addColumnToTable:self.bandActivityTableView title:@"Dist" identifier:kColDistance width:62];
+    [self addColumnToTable:self.bandActivityTableView title:@"Message" identifier:kColMsg width:150];
+    [self addColumnToTable:self.bandActivityTableView title:@"Country" identifier:kColCountry width:185];
+    [self addColumnToTable:self.bandActivityTableView title:@"Freq" identifier:kColFreq width:52];
+    [self addColumnToTable:self.bandActivityTableView title:@"DT" identifier:kColDT width:44];
+    self.bandActivityTableView.autosaveName = @"TX500.FT8.BandActivity.Columns.v7";
     self.bandActivityTableView.autosaveTableColumns = YES;
     bandScrollView.documentView = self.bandActivityTableView;
     [bandBox.contentView addSubview:bandScrollView];
@@ -2616,7 +2682,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     rxBox.borderWidth = 1.0;
     rxBox.cornerRadius = 6.0;
 
-    NSTextField *rxTitle = [NSTextField labelWithString:@"RX FREQUENCY · QSO MONITOR"];
+    NSTextField *rxTitle = [NSTextField labelWithString:@"WHAT IS HAPPENING"];
     rxTitle.font = [NSFont monospacedSystemFontOfSize:9.5 weight:NSFontWeightBold];
     rxTitle.textColor = [NSColor colorWithCalibratedRed:0.05 green:0.45 blue:0.75 alpha:1.0];
     rxTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2644,22 +2710,20 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.rxFreqTableView.allowsColumnResizing = YES;
     [self setupTableContextMenu:self.rxFreqTableView];
 
-    [self addColumnToTable:self.rxFreqTableView title:@"Time" identifier:kColTime width:72];
-    [self addColumnToTable:self.rxFreqTableView title:@"dB" identifier:kColSNR width:44];
-    [self addColumnToTable:self.rxFreqTableView title:@"Freq" identifier:kColFreq width:58];
-    [self addColumnToTable:self.rxFreqTableView title:@"Message" identifier:kColMsg width:180];
-    self.rxFreqTableView.autosaveName = @"TX500.FT8.RXFrequency.Columns.v3";
+    // This table is in the narrow right-hand panel, so the time is minutes and seconds only
+    // and the three number columns are as narrow as their contents: Message gets the rest.
+    [self addColumnToTable:self.rxFreqTableView title:@"Time" identifier:kColTime width:46];
+    [self addColumnToTable:self.rxFreqTableView title:@"dB" identifier:kColSNR width:40];
+    [self addColumnToTable:self.rxFreqTableView title:@"Freq" identifier:kColFreq width:42];
+    [self addColumnToTable:self.rxFreqTableView title:@"Message" identifier:kColMsg width:210];
+    self.rxFreqTableView.autosaveName = @"TX500.FT8.RXFrequency.Columns.v4";
     self.rxFreqTableView.autosaveTableColumns = YES;
     rxScrollView.documentView = self.rxFreqTableView;
-    [rxBox.contentView addSubview:rxScrollView];
+    // It is placed in the right-hand panel, further down, with the station it belongs to.
 
     [NSLayoutConstraint activateConstraints:@[
         [rxTitle.topAnchor constraintEqualToAnchor:rxBox.contentView.topAnchor constant:4],
-        [rxTitle.leadingAnchor constraintEqualToAnchor:rxBox.contentView.leadingAnchor constant:6],
-        [rxScrollView.topAnchor constraintEqualToAnchor:rxTitle.bottomAnchor constant:4],
-        [rxScrollView.leadingAnchor constraintEqualToAnchor:rxBox.contentView.leadingAnchor],
-        [rxScrollView.trailingAnchor constraintEqualToAnchor:rxBox.contentView.trailingAnchor],
-        [rxScrollView.bottomAnchor constraintEqualToAnchor:rxBox.contentView.bottomAnchor]
+        [rxTitle.leadingAnchor constraintEqualToAnchor:rxBox.contentView.leadingAnchor constant:6]
     ]];
 
     self.tablesSplitView = [[NSSplitView alloc] initWithFrame:NSZeroRect];
@@ -2714,7 +2778,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.myCallField.toolTip = @"Enter your callsign. FT8/FT4 cannot transmit without it.";
     self.myCallField.target = self;
     self.myCallField.action = @selector(stationInfoEdited:);
-    [self.myCallField.widthAnchor constraintEqualToConstant:75].active = YES;
+    [self.myCallField.widthAnchor constraintEqualToConstant:112].active = YES;   // room for a callsign with a suffix
 
     NSTextField *mgLbl = [NSTextField labelWithString:@"Grid:"];
     self.myGridField = [[NSTextField alloc] initWithFrame:NSZeroRect];
@@ -2737,7 +2801,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.dxCallField.placeholderString = @"DX Call";
     self.dxCallField.target = self;
     self.dxCallField.action = @selector(dxCallEdited:);
-    [self.dxCallField.widthAnchor constraintEqualToConstant:75].active = YES;
+    [self.dxCallField.widthAnchor constraintEqualToConstant:112].active = YES;
 
     self.dxGridField = [[NSTextField alloc] initWithFrame:NSZeroRect];
     self.dxGridField.placeholderString = @"Grid";
@@ -2786,11 +2850,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.nextStepButton.bezelStyle = NSBezelStyleRounded;
     [self.nextStepButton.widthAnchor constraintEqualToConstant:90].active = YES;
 
-    self.abortButton = [NSButton buttonWithTitle:@"Abort QSO" target:self action:@selector(abortClicked:)];
-    self.abortButton.bezelStyle = NSBezelStyleRounded;
-    [self.abortButton.widthAnchor constraintEqualToConstant:90].active = YES;
-
-    NSStackView *copilotStack = [NSStackView stackViewWithViews:@[self.nextStepButton, self.abortButton]];
+    NSStackView *copilotStack = [NSStackView stackViewWithViews:@[self.nextStepButton]];
     copilotStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     copilotStack.alignment = NSLayoutAttributeCenterY;
     copilotStack.spacing = 8;
@@ -2805,23 +2865,37 @@ static NSView *MakeFT8FlexSpacer(void) {
     self.qsoConsoleTextView.editable = NO;
     self.qsoConsoleTextView.backgroundColor = [NSColor textBackgroundColor];
     self.qsoConsoleTextView.textColor = [NSColor labelColor];
-    self.qsoConsoleTextView.font = [NSFont monospacedSystemFontOfSize:9.5 weight:NSFontWeightRegular];
+    self.qsoConsoleTextView.font = [NSFont monospacedSystemFontOfSize:11.0 weight:NSFontWeightRegular];
     self.qsoConsoleTextView.textContainerInset = NSMakeSize(4, 4);
     consoleScroll.documentView = self.qsoConsoleTextView;
 
     NSBox *rSep1 = [NSBox new]; rSep1.boxType = NSBoxSeparator; rSep1.translatesAutoresizingMaskIntoConstraints = NO;
-    NSBox *rSep2 = [NSBox new]; rSep2.boxType = NSBoxSeparator; rSep2.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // Three panels, each about one thing. Left: the band, everything decoded. Middle: what
+    // the app is doing and why, in words. Right: the station being worked, and below it the
+    // messages on its frequency.
+    NSTextField *stationTitle = [NSTextField labelWithString:@"ON THE STATION'S FREQUENCY"];
+    stationTitle.font = [NSFont monospacedSystemFontOfSize:9.5 weight:NSFontWeightBold];
+    stationTitle.textColor = [NSColor colorWithCalibratedRed:0.05 green:0.45 blue:0.75 alpha:1.0];
+    stationTitle.translatesAutoresizingMaskIntoConstraints = NO;
 
     [rightBox.contentView addSubview:myCallStack];
     [rightBox.contentView addSubview:dxCallStack];
     [rightBox.contentView addSubview:self.dxInfoLabel];
     [rightBox.contentView addSubview:rSep1];
-    [rightBox.contentView addSubview:txMatrixStack];
-    [rightBox.contentView addSubview:rSep2];
-    [rightBox.contentView addSubview:copilotStack];
-    [rightBox.contentView addSubview:consoleScroll];
+    [rightBox.contentView addSubview:stationTitle];
+    [rightBox.contentView addSubview:rxScrollView];
+    [rxBox.contentView addSubview:consoleScroll];
 
     [NSLayoutConstraint activateConstraints:@[
+        // Middle panel: the console, all of it.
+        [consoleScroll.topAnchor constraintEqualToAnchor:rxTitle.bottomAnchor constant:4],
+        [consoleScroll.leadingAnchor constraintEqualToAnchor:rxBox.contentView.leadingAnchor constant:6],
+        [consoleScroll.trailingAnchor constraintEqualToAnchor:rxBox.contentView.trailingAnchor constant:-6],
+        [consoleScroll.bottomAnchor constraintEqualToAnchor:rxBox.contentView.bottomAnchor constant:-6],
+        [consoleScroll.heightAnchor constraintGreaterThanOrEqualToConstant:60],
+
+        // Right panel: the callsigns, then the station's frequency.
         [myCallStack.topAnchor constraintEqualToAnchor:rightBox.contentView.topAnchor constant:6],
         [myCallStack.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
 
@@ -2836,36 +2910,63 @@ static NSView *MakeFT8FlexSpacer(void) {
         [rSep1.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
         [rSep1.trailingAnchor constraintEqualToAnchor:rightBox.contentView.trailingAnchor constant:-10],
 
-        [txMatrixStack.topAnchor constraintEqualToAnchor:rSep1.bottomAnchor constant:4],
-        [txMatrixStack.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
-        [txMatrixStack.trailingAnchor constraintEqualToAnchor:rightBox.contentView.trailingAnchor constant:-10],
+        [stationTitle.topAnchor constraintEqualToAnchor:rSep1.bottomAnchor constant:6],
+        [stationTitle.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
 
-        [rSep2.topAnchor constraintEqualToAnchor:txMatrixStack.bottomAnchor constant:4],
-        [rSep2.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
-        [rSep2.trailingAnchor constraintEqualToAnchor:rightBox.contentView.trailingAnchor constant:-10],
-
-        [copilotStack.topAnchor constraintEqualToAnchor:rSep2.bottomAnchor constant:4],
-        [copilotStack.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
-
-        [consoleScroll.topAnchor constraintEqualToAnchor:copilotStack.bottomAnchor constant:4],
-        [consoleScroll.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor constant:10],
-        [consoleScroll.trailingAnchor constraintEqualToAnchor:rightBox.contentView.trailingAnchor constant:-10],
-        [consoleScroll.bottomAnchor constraintEqualToAnchor:rightBox.contentView.bottomAnchor constant:-6],
-        [consoleScroll.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [rxScrollView.topAnchor constraintEqualToAnchor:stationTitle.bottomAnchor constant:4],
+        [rxScrollView.leadingAnchor constraintEqualToAnchor:rightBox.contentView.leadingAnchor],
+        [rxScrollView.trailingAnchor constraintEqualToAnchor:rightBox.contentView.trailingAnchor],
+        [rxScrollView.bottomAnchor constraintEqualToAnchor:rightBox.contentView.bottomAnchor constant:-2],
+        [rxScrollView.heightAnchor constraintGreaterThanOrEqualToConstant:48]
     ]];
+
+    // The More panel: Auto-Hunter, and the six messages of a contact with the buttons that
+    // send each by hand. The same controls as before, with the same actions.
+    NSTextField *hunterHeading = [NSTextField labelWithString:@"Auto-Hunter answers CQs by itself, choosing by the rule beside it."];
+    hunterHeading.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
+    hunterHeading.textColor = NSColor.secondaryLabelColor;
+    NSStackView *hunterControls = [NSStackView stackViewWithViews:@[self.autoHunterButton, self.hunterCriteriaPopup, self.autoHunterStatusLabel]];
+    hunterControls.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    hunterControls.alignment = NSLayoutAttributeCenterY;
+    hunterControls.spacing = 6;
+    NSTextField *byHandHeading = [NSTextField labelWithString:@"The messages of a contact. A button sends that one now; Next Step sends the one that follows."];
+    byHandHeading.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
+    byHandHeading.textColor = NSColor.secondaryLabelColor;
+    NSBox *moreSeparator = [NSBox new];
+    moreSeparator.boxType = NSBoxSeparator;
+    NSStackView *moreStack = [NSStackView stackViewWithViews:@[hunterHeading, hunterControls, moreSeparator, byHandHeading, txMatrixStack, copilotStack]];
+    moreStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    moreStack.alignment = NSLayoutAttributeLeading;
+    moreStack.spacing = 8;
+    moreStack.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView *moreContent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 520, 300)];
+    [moreContent addSubview:moreStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [moreStack.topAnchor constraintEqualToAnchor:moreContent.topAnchor constant:14],
+        [moreStack.leadingAnchor constraintEqualToAnchor:moreContent.leadingAnchor constant:14],
+        [moreStack.trailingAnchor constraintLessThanOrEqualToAnchor:moreContent.trailingAnchor constant:-14],
+        [moreStack.bottomAnchor constraintEqualToAnchor:moreContent.bottomAnchor constant:-14],
+        [moreSeparator.widthAnchor constraintEqualToAnchor:moreStack.widthAnchor],
+        [moreStack.widthAnchor constraintGreaterThanOrEqualToConstant:420]
+    ]];
+    NSViewController *moreController = [[NSViewController alloc] init];
+    moreController.view = moreContent;
+    self.morePopover = [[NSPopover alloc] init];
+    self.morePopover.behavior = NSPopoverBehaviorSemitransient;
+    self.morePopover.contentViewController = moreController;
 
     // Workstation Split View Constraints
     // The preferred width must rank below the panel's holding priority (set
     // just below). At equal priority the two tie: the first width came out
     // arbitrary, and after a drag the panel was pulled back, so the divider
     // showed a resize cursor and did nothing.
-    NSLayoutConstraint *rightBoxWidth = [self.rightBox.widthAnchor constraintEqualToConstant:315];
+    NSLayoutConstraint *rightBoxWidth = [self.rightBox.widthAnchor constraintEqualToConstant:350];
     rightBoxWidth.priority = NSLayoutPriorityDefaultHigh - 10;
     [NSLayoutConstraint activateConstraints:@[
         [leftArea.widthAnchor constraintGreaterThanOrEqualToConstant:380],
         rightBoxWidth,
-        // 270 is the narrowest that still shows the call and grid fields whole.
-        [self.rightBox.widthAnchor constraintGreaterThanOrEqualToConstant:270],
+        // 300 is the narrowest that still shows the call and grid fields whole.
+        [self.rightBox.widthAnchor constraintGreaterThanOrEqualToConstant:300],
         [self.rightBox.widthAnchor constraintLessThanOrEqualToConstant:550]
     ]];
     [self.workstationSplitView setHoldingPriority:NSLayoutPriorityDefaultLow forSubviewAtIndex:0];
@@ -2913,7 +3014,7 @@ static NSView *MakeFT8FlexSpacer(void) {
 
     self.panadapterTopConstraint = [self.panadapterBox.topAnchor constraintEqualToAnchor:topRibbon.bottomAnchor constant:6];
     self.algoTopConstraint = [self.algoBox.topAnchor constraintEqualToAnchor:self.panadapterBox.bottomAnchor constant:6];
-    self.workstationTopToAlgoConstraint = [self.workstationSplitView.topAnchor constraintEqualToAnchor:self.algoBox.bottomAnchor constant:6];
+    self.workstationTopToAlgoConstraint = [self.workstationSplitView.topAnchor constraintEqualToAnchor:self.algoBox.bottomAnchor constant:0];
     self.workstationTopToRibbonConstraint = [self.workstationSplitView.topAnchor constraintEqualToAnchor:topRibbon.bottomAnchor constant:6];
 
     // --- Main Vertical Stack Auto-Layout Constraints ---
@@ -2973,7 +3074,7 @@ static NSView *MakeFT8FlexSpacer(void) {
         kColMsg: @120, kColCountry: @80, kColGrid: @46, kColDistance: @55
     };
     NSNumber *minimumWidth = minimumWidths[ident];
-    col.minWidth = minimumWidth != nil ? minimumWidth.doubleValue : w * 0.7;
+    col.minWidth = minimumWidth != nil ? MIN(minimumWidth.doubleValue, w) : w * 0.7;
     col.resizingMask = NSTableColumnAutoresizingMask | NSTableColumnUserResizingMask;
     [table addTableColumn:col];
 }
@@ -3093,9 +3194,9 @@ static NSView *MakeFT8FlexSpacer(void) {
     ]];
     self.customFrequencyPopover = popover;
     popover.delegate = self;
-    NSView *anchor = sender == self.bandPopup ? self.bandPopup : self.customFrequencyButton;
+    NSView *anchor = self.bandPopup;   // the separate Set MHz button is gone: Custom… in the band menu opens this
     [popover showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMaxY];
-    [self.customFrequencyButton.window makeFirstResponder:self.customFrequencyField];
+    [self.bandPopup.window makeFirstResponder:self.customFrequencyField];
 }
 
 - (void)cancelCustomFrequency:(id)sender {
@@ -3117,7 +3218,7 @@ static NSView *MakeFT8FlexSpacer(void) {
     if (!TX500ParseDigitalDialMHz(self.customFrequencyField.stringValue, &requested)) {
         self.customFrequencyStatusLabel.stringValue = @"Enter 0.500000–56.000000 MHz using up to six decimal places.";
         self.customFrequencyStatusLabel.textColor = NSColor.systemRedColor;
-        [self.customFrequencyButton.window makeFirstResponder:self.customFrequencyField];
+        [self.bandPopup.window makeFirstResponder:self.customFrequencyField];
         return;
     }
     if (self.audioEngine.isTransmitting || self.audioEngine.isTuning || self.frequencyOperationPending) {
@@ -3200,8 +3301,10 @@ static const float kClearTxMaxHz = 2300.0f;
     ft8gap_reset(&_gapFinder);
     _gapSlotOpen = NO;
     _gapSlotTainted = NO;
-    _gapSlotRows = 0;
     self.waterfallView.clearGaps = @[];
+    self.waterfallView.occupancyEven = nil;
+    self.waterfallView.occupancyOdd = nil;
+    [self.waterfallView setNeedsDisplay:YES];
 }
 
 - (void)gapFinderNoteSpectrum:(const float *)magnitudes count:(NSInteger)count {
@@ -3210,20 +3313,24 @@ static const float kClearTxMaxHz = 2300.0f;
         _gapSlotTainted = YES;
         return;
     }
-    // The waterfall fades slowly, so the first second of a slot still shows the end of the
-    // one before it, which belongs to the other kind of slot. Signals begin half a second
-    // in and last twelve, so nothing is lost by leaving that second out.
-    if (++_gapSlotRows <= 10) return;
+    // Only the part of the slot in which stations are sending is measured. An FT8 signal
+    // starts half a second into its slot and lasts 12.6 seconds (FT4: 5 seconds of 7.5); in
+    // the pause that follows, a receiver's automatic gain rises and the whole band fills
+    // with noise for a second or two. Averaged in, that pulse lifted every frequency alike
+    // and hid the difference between busy and free. The first second and a half is left out
+    // as well: the waterfall fades slowly, and still shows that pulse and the slot before.
+    BOOL ft4 = self.audioEngine.protocol == TX500_FT8_PROTOCOL_FT4;
+    if (_gapSlotSeconds < 1.5 || _gapSlotSeconds > (ft4 ? 5.0 : 12.4)) return;
     ft8gap_add_spectrum(&_gapFinder, magnitudes, (int)count, 3000.0f);
 }
 
-- (void)gapFinderNoteSlotParity:(NSInteger)parity {
+- (void)gapFinderNoteSlotParity:(NSInteger)parity seconds:(double)seconds {
+    _gapSlotSeconds = seconds;
     if (_gapSlotOpen && parity == _gapSlotParity) return;
     if (_gapSlotOpen) ft8gap_close_slot(&_gapFinder, (int)_gapSlotParity, !_gapSlotTainted);
     _gapSlotOpen = YES;
     _gapSlotParity = parity;
     _gapSlotTainted = NO;
-    _gapSlotRows = 0;
     [self refreshClearGaps];
 }
 
@@ -3248,29 +3355,77 @@ static const float kClearTxMaxHz = 2300.0f;
 }
 
 - (void)refreshClearGaps {
-    ft8gap_gap_t gaps[3];
-    int found = ft8gap_find(&_gapFinder, [self clearGapParity], kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+    // With our slots settled, one row of bars for that kind. Before that, a row for each
+    // kind: on a full band a place is seldom quiet in both, and which kind we will use
+    // depends on whether we call CQ or whom we answer.
+    int settled = [self clearGapParity];
     NSMutableArray<NSDictionary<NSString *, NSNumber *> *> *list = [NSMutableArray array];
-    for (int i = 0; i < found; i++) {
-        [list addObject:@{@"low": @(gaps[i].low_hz), @"high": @(gaps[i].high_hz),
-                          @"tx": @(gaps[i].tx_hz), @"clear": @(gaps[i].clear != 0)}];
+    for (int kind = 0; kind <= 1; kind++) {
+        if (settled >= 0 && kind != settled) continue;
+        ft8gap_gap_t gaps[3];
+        int found = ft8gap_find(&_gapFinder, kind, kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+        for (int i = 0; i < found; i++) {
+            [list addObject:@{@"low": @(gaps[i].low_hz), @"high": @(gaps[i].high_hz), @"tx": @(gaps[i].tx_hz),
+                              @"clear": @(gaps[i].clear != 0), @"kind": @(kind), @"single": @(settled >= 0)}];
+        }
     }
     self.waterfallView.clearGaps = list;
-    self.waterfallView.clearGapsDimmed = self.autoEngine.isQSOActive || self.audioEngine.isTransmitting;
+    self.waterfallView.clearGapsDimmed = self.audioEngine.isTransmitting || self.audioEngine.isTuning;
+
+    // The two curves of the occupancy strip.
+    float curve[FT8GAP_CELLS], level = 0.0f, levels = 0.0f;
+    int kinds = 0;
+    if (ft8gap_profile(&_gapFinder, 0, curve, &level) > 0) {
+        self.waterfallView.occupancyEven = [NSData dataWithBytes:curve length:sizeof(curve)];
+        levels += level; kinds++;
+    } else {
+        self.waterfallView.occupancyEven = nil;
+    }
+    if (ft8gap_profile(&_gapFinder, 1, curve, &level) > 0) {
+        self.waterfallView.occupancyOdd = [NSData dataWithBytes:curve length:sizeof(curve)];
+        levels += level; kinds++;
+    } else {
+        self.waterfallView.occupancyOdd = nil;
+    }
+    self.waterfallView.occupancyThreshold = kinds ? levels / (float)kinds : 0.0f;
+    self.waterfallView.occupancyEmphasis = settled;
     [self.waterfallView setNeedsDisplay:YES];
 }
 
-// The button. It moves the transmit frequency only when asked, and never under a contact.
+// The button. It moves the transmit frequency only when asked, and never during a transmission.
 - (void)moveTxToClearFrequency:(id)sender {
     (void)sender;
-    if (self.autoEngine.isQSOActive || self.audioEngine.isTransmitting || self.audioEngine.isTuning) {
-        [self appendToQSOConsole:@"[Clear TX] Not while a contact or a transmission is in progress."];
+    if (self.audioEngine.isTransmitting || self.audioEngine.isTuning) {
+        [self appendToQSOConsole:@"[Clear TX] Not during a transmission."];
         return;
     }
-    ft8gap_gap_t gaps[3];
-    int found = ft8gap_find(&_gapFinder, [self clearGapParity], kClearTxMinHz, kClearTxMaxHz, gaps, 3);
-    if (found == 0) {
+    if (ft8gap_slots_for(&_gapFinder, 0) < 2 || ft8gap_slots_for(&_gapFinder, 1) < 2) {
         [self appendToQSOConsole:@"[Clear TX] Not enough has been heard yet: it needs about a minute of receiving on this band."];
+        return;
+    }
+    int evenBusy = ft8gap_busy_cells(&_gapFinder, 0), oddBusy = ft8gap_busy_cells(&_gapFinder, 1);
+    int settled = [self clearGapParity];
+    ft8gap_gap_t gaps[3];
+    NSString *why = nil;
+    int found = 0;
+    if (settled >= 0) {
+        found = ft8gap_find(&_gapFinder, settled, kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+        why = [NSString stringWithFormat:@"in the %@ slots, which are the ones you are transmitting in", settled ? @"odd" : @"even"];
+    } else {
+        // A place quiet in both kinds of slot is best: it is right whatever comes next.
+        found = ft8gap_find(&_gapFinder, -1, kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+        if (found > 0 && gaps[0].clear) {
+            why = @"in both kinds of slot";
+        } else {
+            int quieter = oddBusy < evenBusy ? 1 : 0;
+            found = ft8gap_find(&_gapFinder, quieter, kClearTxMinHz, kClearTxMaxHz, gaps, 3);
+            why = [NSString stringWithFormat:
+                @"in the %@ slots, the emptier kind. To call CQ there, choose %@ under Slots in Setup. If you answer a station instead, your slots are settled when you double-click it: press Clear TX again then",
+                quieter ? @"odd" : @"even", quieter ? @"Odd" : @"Even"];
+        }
+    }
+    if (found == 0) {
+        [self appendToQSOConsole:@"[Clear TX] Nothing to suggest yet."];
         return;
     }
     float tx = roundf(gaps[0].tx_hz);
@@ -3280,12 +3435,42 @@ static const float kClearTxMaxHz = 2300.0f;
     [self.waterfallView setNeedsDisplay:YES];
     if (gaps[0].clear) {
         [self appendToQSOConsole:[NSString stringWithFormat:
-            @"[Clear TX] Transmit moved to %.0f Hz: nothing was heard between %.0f and %.0f Hz in the last two minutes. Clear here is not always clear where you are heard.",
-            tx, gaps[0].low_hz, gaps[0].high_hz]];
+            @"[Clear TX] Transmit moved to %.0f Hz. Between %.0f and %.0f Hz nothing was heard for the last minute %@. Clear here is not always clear where you are heard.",
+            tx, gaps[0].low_hz, gaps[0].high_hz, why]];
     } else {
         [self appendToQSOConsole:[NSString stringWithFormat:
-            @"[Clear TX] Nothing has been quiet throughout. Transmit moved to %.0f Hz, the least busy place.", tx]];
+            @"[Clear TX] Nowhere has been quiet for the last minute %@. Transmit moved to %.0f Hz, the least busy place.", why, tx]];
     }
+    // The figures the decision rests on, so that it can be checked against the band on the screen.
+    [self appendToQSOConsole:[NSString stringWithFormat:
+        @"[Clear TX] How full the band is, in steps of 10 Hz out of 300: even slots %d, odd slots %d. Last slot's waterfall levels: quiet %.3f, middle %.3f, loud %.3f; a signal is anything above %.3f.",
+        evenBusy, oddBusy, _gapFinder.last_quiet, _gapFinder.last_median, _gapFinder.last_loud, _gapFinder.last_threshold]];
+}
+
+- (void)showMore:(id)sender {
+    (void)sender;
+    if (self.morePopover.isShown) {
+        [self.morePopover close];
+        return;
+    }
+    NSView *content = self.morePopover.contentViewController.view;
+    [content layoutSubtreeIfNeeded];
+    NSSize size = content.fittingSize;
+    if (size.width >= 200.0 && size.height >= 100.0) self.morePopover.contentSize = size;
+    [self.morePopover showRelativeToRect:self.moreButton.bounds ofView:self.moreButton preferredEdge:NSRectEdgeMinY];
+}
+
+- (void)showSetup:(id)sender {
+    (void)sender;
+    if (self.setupPopover.isShown) {
+        [self.setupPopover close];
+        return;
+    }
+    NSView *content = self.setupPopover.contentViewController.view;
+    [content layoutSubtreeIfNeeded];
+    NSSize size = content.fittingSize;
+    if (size.width >= 200.0 && size.height >= 100.0) self.setupPopover.contentSize = size;
+    [self.setupPopover showRelativeToRect:self.setupButton.bounds ofView:self.setupButton preferredEdge:NSRectEdgeMinY];
 }
 
 - (void)toggleLockFreqs:(id)sender {
@@ -3380,7 +3565,9 @@ static const float kClearTxMaxHz = 2300.0f;
         else parity = TX500FT8SlotParityAuto;
 
         if ([msg.uppercaseString hasPrefix:@"CQ "]) {
-            if (![self.autoEngine startCQWithText:msg parity:parity limit:0]) {
+            // Call CQ and Auto-CQ both stop after the number of calls beside Auto-CQ.
+            // Call CQ used to pass no limit, and called until it was halted.
+            if (![self.autoEngine startCQWithText:msg parity:parity limit:self.autoCQStepper.integerValue]) {
                 [self.audioEngine armTransmitWithText:msg parity:parity];
                 self.audioEngine.repeatArmedTransmission = YES;
             }
@@ -3665,7 +3852,7 @@ static const float kClearTxMaxHz = 2300.0f;
 
 - (void)autoCQStepperChanged:(id)sender {
     (void)sender;
-    self.autoCQCountLabel.stringValue = [NSString stringWithFormat:@"(%ld)", (long)self.autoCQStepper.integerValue];
+    self.autoCQCountLabel.stringValue = [NSString stringWithFormat:@"× %ld", (long)self.autoCQStepper.integerValue];
     self.autoEngine.autoCQTargetCount = self.autoCQStepper.integerValue;
 }
 
@@ -3989,12 +4176,11 @@ static const float kClearTxMaxHz = 2300.0f;
     if (!table) return;
 
     NSArray<NSString *> *order = (table == self.bandActivityTableView)
-        ? @[kColTime, kColSNR, kColDT, kColFreq, kColMsg, kColCountry, kColGrid, kColDistance]
+        ? @[kColSNR, kColDistance, kColMsg, kColCountry, kColFreq, kColDT]
         : @[kColTime, kColSNR, kColFreq, kColMsg];
-    NSDictionary<NSString *, NSNumber *> *widths = @{
-        kColTime: @72, kColSNR: @44, kColDT: @48, kColFreq: @58,
-        kColMsg: @230, kColCountry: @175, kColGrid: @58, kColDistance: @70
-    };
+    NSDictionary<NSString *, NSNumber *> *widths = (table == self.bandActivityTableView)
+        ? @{ kColSNR: @40, kColDistance: @62, kColMsg: @150, kColCountry: @185, kColFreq: @52, kColDT: @44 }
+        : @{ kColTime: @46, kColSNR: @40, kColFreq: @42, kColMsg: @210 };
 
     for (NSInteger destination = 0; destination < (NSInteger)order.count; destination++) {
         NSString *identifier = order[destination];
@@ -4511,7 +4697,7 @@ static const float kClearTxMaxHz = 2300.0f;
                 NSInteger seg = self.txParitySegment.selectedSegment;
                 TX500FT8SlotParity parity = seg == 0 ? TX500FT8SlotParityEven :
                                              seg == 2 ? TX500FT8SlotParityOdd : TX500FT8SlotParityAuto;
-                if (![self.autoEngine startCQWithText:msg parity:parity limit:0]) return;
+                if (![self.autoEngine startCQWithText:msg parity:parity limit:self.autoCQStepper.integerValue]) return;
             } else {
                 if (self.autoEngine.isAutoCQActive) [self.autoEngine stopAutoCQ];
                 [self.audioEngine armTransmitWithText:msg parity:TX500FT8SlotParityAuto];
@@ -5287,8 +5473,22 @@ static const float kClearTxMaxHz = 2300.0f;
             s_utcFormatter.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
             s_utcFormatter.dateFormat = @"HH:mm:ss";
         });
+        static NSDateFormatter *s_shortLocal = nil, *s_shortUTC = nil;
+        static dispatch_once_t s_shortOnce;
+        dispatch_once(&s_shortOnce, ^{
+            s_shortLocal = [[NSDateFormatter alloc] init];
+            s_shortLocal.timeZone = [NSTimeZone localTimeZone];
+            s_shortLocal.dateFormat = @"mm:ss";
+            s_shortUTC = [[NSDateFormatter alloc] init];
+            s_shortUTC.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
+            s_shortUTC.dateFormat = @"mm:ss";
+        });
         BOOL showUTC = [NSUserDefaults.standardUserDefaults boolForKey:@"TX500_DisplayTimeInUTC"];
-        tf.stringValue = [(showUTC ? s_utcFormatter : s_localFormatter) stringFromDate:m.timestamp];
+        if (tableView == self.rxFreqTableView) {
+            tf.stringValue = [(showUTC ? s_shortUTC : s_shortLocal) stringFromDate:m.timestamp];
+        } else {
+            tf.stringValue = [(showUTC ? s_utcFormatter : s_localFormatter) stringFromDate:m.timestamp];
+        }
     } else if ([ident isEqualToString:kColSNR]) {
         if (m.isMyTransmission) {
             tf.stringValue = @"● TX";
@@ -5305,7 +5505,7 @@ static const float kClearTxMaxHz = 2300.0f;
         tf.stringValue = [NSString stringWithFormat:@"%.0f", m.freqHz];
     } else if ([ident isEqualToString:kColMsg]) {
         if (m.isMyTransmission) {
-            tf.stringValue = [NSString stringWithFormat:@"▶ TX: %@", m.rawText];
+            tf.stringValue = [NSString stringWithFormat:(tableView == self.rxFreqTableView ? @"▶ %@" : @"▶ TX: %@"), m.rawText];
         } else {
             tf.stringValue = m.rawText;
         }
@@ -5331,7 +5531,7 @@ static const float kClearTxMaxHz = 2300.0f;
 
 - (void)refreshAutoCQStatusLabel {
     if (!self.autoCQStatusLabel) return;
-    NSString *status = @"Auto-CQ: Idle";
+    NSString *status = @"CQ: Idle";
     if (self.autoEngine.isQSOActive && self.autoEngine.activeDXCall.length > 0) {
         status = [NSString stringWithFormat:@"🔒 QSO with %@ · in progress",
                   self.autoEngine.activeDXCall];
@@ -5345,7 +5545,7 @@ static const float kClearTxMaxHz = 2300.0f;
             status = [NSString stringWithFormat:@"📡 Listening · %ld / %@ CQs sent",
                       (long)self.autoEngine.autoCQCurrentCount, limit];
         } else {
-            status = @"Auto-CQ: Waiting for RX confirmation";
+            status = @"CQ: Waiting for RX confirmation";
         }
     }
     if (![self.autoCQStatusLabel.stringValue isEqualToString:status]) {

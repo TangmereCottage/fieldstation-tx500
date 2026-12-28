@@ -23,6 +23,13 @@
     // receive slots have passed with nothing keyed at all.
     BOOL _keyedSinceLastCount;
     NSInteger _slotsWithoutKeying;
+    // The kind of slot (0 even, 1 odd) the station being worked transmits in; -1 when not known.
+    NSInteger _dxSlotParity;
+    // After a run of CQs ends unanswered, a late answer is still taken for this long.
+    NSDate *_answerCallersUntil;
+    // Who was last announced as calling us, and when, so each is announced once.
+    NSString *_announcedCaller;
+    NSDate *_announcedCallerAt;
     BOOL _qsoStartedByAutoHunter;
     BOOL _resumeCQAfterCurrentQSO;
     BOOL _resumeCQWhenRadioReturnsToRX;
@@ -71,6 +78,7 @@
         _unansweringCalls = [NSMutableDictionary dictionary];
 
         _autoCQTargetCount = 10;
+        _dxSlotParity = -1;
         _autoCQCurrentCount = 0;
         // A contact that began from CQ resumes that CQ loop after RX recovery.
         // Manual/Hunter contacts remain opt-in through this property.
@@ -87,6 +95,14 @@
         _autoHunterStatus = @"Auto-Hunter: Monitoring band";
 
         // Total keyed transmissions before giving up (initial + retries).
+        // The limit used to default to 3 and was saved as that. Raise such a saved 3 to 5,
+        // once; a 3 chosen afterwards in Settings is kept.
+        NSUserDefaults *attemptDefaults = [NSUserDefaults standardUserDefaults];
+        if (![attemptDefaults boolForKey:@"FS_MaxReplyAttemptsRaisedTo5"]) {
+            [attemptDefaults setBool:YES forKey:@"FS_MaxReplyAttemptsRaisedTo5"];
+            NSInteger old = [attemptDefaults integerForKey:@"TX500_MaxReplyAttempts"];
+            if (old >= 1 && old <= 3) [attemptDefaults setInteger:5 forKey:@"TX500_MaxReplyAttempts"];
+        }
         NSInteger savedAttempts = [[NSUserDefaults standardUserDefaults] integerForKey:@"TX500_MaxReplyAttempts"];
         _maxReplyAttempts = (savedAttempts >= 1 && savedAttempts <= 9) ? savedAttempts : 5;
     }
@@ -220,6 +236,7 @@
 }
 
 - (void)stopAutoCQ {
+    _answerCallersUntil = nil;
     if (!self.isAutoCQActive) return;
     self.isAutoCQActive = NO;
     _resumeCQWhenRadioReturnsToRX = NO;
@@ -345,6 +362,7 @@
                                                rcvdReport:self.rcvdReport];
 
     // Answer on the alternate slot parity to the received message
+    _dxSlotParity = (slotParity == 0 || slotParity == 1) ? slotParity : -1;
     TX500FT8SlotParity nextParity = (slotParity == 0) ? TX500FT8SlotParityOdd : TX500FT8SlotParityEven;
     [self.audioEngine armTransmitWithText:replyMsg parity:nextParity];
 
@@ -424,6 +442,7 @@
     self.qsoPhase = TX500FT8QSOPhaseAnsweringCQ;
 
     // Answer on the alternate slot parity
+    _dxSlotParity = (target.slotParity == 0 || target.slotParity == 1) ? target.slotParity : -1;
     TX500FT8SlotParity nextParity = (target.slotParity == 0) ?
                                      TX500FT8SlotParityOdd : TX500FT8SlotParityEven;
 
@@ -442,6 +461,7 @@
 }
 
 - (void)abortQSO {
+    _answerCallersUntil = nil;
     self.qsoPhase = TX500FT8QSOPhaseIdle;
     self.activeDXCall = @"";
     self.activeDXGrid = @"";
@@ -501,7 +521,8 @@
                                       myReport:self.sentReport
                                     rcvdReport:self.rcvdReport];
 
-    TX500FT8SlotParity nextParity = (self.audioEngine.currentSlotParity == 0) ?
+    NSInteger heardParity = (_dxSlotParity >= 0) ? _dxSlotParity : self.audioEngine.currentSlotParity;
+    TX500FT8SlotParity nextParity = (heardParity == 0) ?
                                      TX500FT8SlotParityOdd : TX500FT8SlotParityEven;
     [self.audioEngine armTransmitWithText:nextMsg parity:nextParity];
 
@@ -519,6 +540,7 @@
     }
     self.lastDecodedMessages = [messages copy];
     self.lastDecodedParity = parity;
+    [self announceCallersIn:messages];
 
     NSString *myCall = self.audioEngine.myCallsign ?: @"";
     NSString *myGrid = self.audioEngine.myGrid ?: @"";
@@ -529,7 +551,7 @@
         // A second station can answer our CQ while we are finishing the first
         // contact.  Preserve that directed call instead of losing it when the
         // current RR73/73 completes and the CQ loop resumes.
-        if (_resumeCQAfterCurrentQSO && self.callFirstEnabled) {
+        if (self.callFirstEnabled) {
             [self rememberWaitingCallerFromMessages:messages
                                        excludingCall:self.activeDXCall
                                               parity:parity];
@@ -546,6 +568,8 @@
                 }
             }
         }
+
+        if (dxMsg) _dxSlotParity = parity;
 
         // Handle Collision: target station answered someone else!
         if (collisionMsg && !dxMsg) {
@@ -639,6 +663,13 @@
                 [self notifyStatus];
                 return;
             }
+        } else if (_dxSlotParity >= 0 && parity != _dxSlotParity) {
+            // This was one of our own slots, the kind the station never transmits in, so
+            // not hearing it here means nothing. It used to be taken for a missed reply:
+            // the message was armed again for the slot after this one, which is the
+            // station's own, and every call from then on went out on top of it. That
+            // happened whenever a station was double-clicked after its slot had ended.
+            return;
         } else {
             // Did not hear DX station this slot. That is an unanswered call only
             // if our call went out: a QSO started too late for its slot, or one
@@ -651,7 +682,7 @@
                 // A minute with nothing sent: transmit is not enabled, or something
                 // is holding it. Stop waiting, and say so, without blaming the station.
                 if (self.logHandler) {
-                    self.logHandler([NSString stringWithFormat:@"[QSO] ⚠️ Nothing was transmitted to %@ in four slots. Check that ENABLE TX is on and the status line shows no fault. QSO dropped.",
+                    self.logHandler([NSString stringWithFormat:@"[QSO] ⚠️ Nothing was transmitted to %@ in four slots. Check that the status line beside Call CQ shows no fault. QSO dropped.",
                                      self.activeDXCall]);
                 }
                 [self.audioEngine disarmTransmit];
@@ -696,6 +727,8 @@
                 self.activeDXGrid = @"";
                 _pendingCompletionText = nil;
                 [self notifyStatus];
+                // Someone who called while this station was being tried is answered now.
+                if ([self engageWaitingCallerIfSafe]) return;
 
                 if (self.isAutoHunterActive) {
                     // Hunt for another candidate from this slot
@@ -716,7 +749,7 @@
                        (self.audioEngine.isTransmitArmed && [self.audioEngine.queuedTxMessage hasPrefix:@"CQ"]);
     // Auto sequencing advances an explicitly started QSO. It must never turn
     // an unsolicited decode into a new transmission while Auto-Hunter is off.
-    BOOL shouldCheckCallers = isCallingCQ;
+    BOOL shouldCheckCallers = isCallingCQ || [self answersCallersNow];
 
     if (shouldCheckCallers) {
         NSMutableArray<TX500FT8Message *> *callers = [NSMutableArray array];
@@ -754,8 +787,16 @@
             // CQ remains armed on its original parity. Counting only actual
             // keyed transmissions avoids skipped/decode-empty slot drift.
             if (self.autoCQTargetCount > 0 && self.autoCQCurrentCount >= self.autoCQTargetCount) {
+                NSInteger sent = self.autoCQTargetCount;
                 [self stopAutoCQ];
-                self.autoCQStatus = [NSString stringWithFormat:@"📡 Auto-CQ: Reached target count of %ld. Listening.", (long)self.autoCQTargetCount];
+                _answerCallersUntil = [NSDate dateWithTimeIntervalSinceNow:300.0];
+                self.autoCQStatus = [NSString stringWithFormat:@"CQ sent %ld times, no reply. Listening.", (long)sent];
+                if (self.logHandler) {
+                    self.logHandler([NSString stringWithFormat:
+                        @"[CQ] Sent %ld times with no reply, so calling has stopped. A late answer in the next five minutes is still taken. Press Call CQ to call again, or double-click a CQ to answer it.",
+                        (long)sent]);
+                }
+                [self notifyStatus];
                 return;
             }
 
@@ -939,6 +980,50 @@
     if (self.logHandler) self.logHandler(@"[Auto-CQ] QSO cycle finished; CQ loop resumed from the first call.");
 }
 
+/// Says, once a minute at most for each station, that someone is calling us and what will
+/// be done about it. A station could call eight times and the only sign was its rows in a table.
+- (void)announceCallersIn:(NSArray<TX500FT8Message *> *)messages {
+    NSString *myCall = self.audioEngine.myCallsign ?: @"";
+    TX500FT8Message *best = nil;
+    for (TX500FT8Message *m in messages) {
+        if (!m.isDirectedToMe || m.isMyTransmission || m.callerCall.length == 0 ||
+            [m.callerCall isEqualToString:myCall]) continue;
+        if (self.isQSOActive && [m.callerCall isEqualToString:self.activeDXCall]) continue;
+        if (!best || m.snrDb > best.snrDb) best = m;
+    }
+    if (!best) return;
+    if ([_announcedCaller isEqualToString:best.callerCall] && _announcedCallerAt &&
+        -[_announcedCallerAt timeIntervalSinceNow] < 60.0) return;
+    _announcedCaller = [best.callerCall copy];
+    _announcedCallerAt = [NSDate date];
+
+    NSString *plan;
+    // When callers are being answered, the answering code raises the alert itself.
+    BOOL alertRaisedElsewhere = !(self.isQSOActive && self.activeDXCall.length > 0) && [self answersCallersNow];
+    if (self.isQSOActive && self.activeDXCall.length > 0) {
+        plan = [NSString stringWithFormat:@"You are working %@; %@ will be answered after that if still calling.",
+                self.activeDXCall, best.callerCall];
+    } else if ([self answersCallersNow]) {
+        plan = @"Answering.";
+    } else {
+        plan = @"Transmit is off, so nothing is sent: double-click the station to answer.";
+    }
+    if (self.logHandler) {
+        self.logHandler([NSString stringWithFormat:@"[CALLING YOU] ★ %@ is calling you (%+d dB, %.0f Hz). %@",
+                         best.callerCall, (int)roundf(best.snrDb), best.freqHz, plan]);
+    }
+    if (!alertRaisedElsewhere && self.onCQReplyDetected) self.onCQReplyDetected(best);
+}
+
+/// Callers are answered while CQ is being called, and for five minutes after a run of CQs
+/// ends unanswered. Not otherwise: the app does not start transmitting by itself after
+/// Halt TX or Abort QSO.
+- (BOOL)answersCallersNow {
+    if (self.isAutoCQActive || self.qsoPhase == TX500FT8QSOPhaseCallingCQ) return YES;
+    if (self.audioEngine.isTransmitArmed && [self.audioEngine.queuedTxMessage hasPrefix:@"CQ"]) return YES;
+    return _answerCallersUntil != nil && [_answerCallersUntil timeIntervalSinceNow] > 0.0;
+}
+
 - (void)rememberWaitingCallerFromMessages:(NSArray<TX500FT8Message *> *)messages
                               excludingCall:(NSString *)excludedCall
                                      parity:(NSInteger)parity {
@@ -958,18 +1043,13 @@
     _pendingCaller = [best copy];
     _pendingCallerParity = parity;
     _pendingCallerReceivedAt = [NSDate date];
-    if (self.onCQReplyDetected) self.onCQReplyDetected(best);
-    if (self.logHandler) {
-        self.logHandler([NSString stringWithFormat:
-            @"[Auto-CQ] %@ also called us; queued ahead of the next CQ.", best.callerCall]);
-    }
 }
 
 - (BOOL)engageWaitingCallerIfSafe {
     if (!_pendingCaller || self.audioEngine.isTransmitting ||
         self.audioEngine.isReceiveRecoveryPending || self.isAutoHunterActive) return NO;
     if (!_pendingCallerReceivedAt || -[_pendingCallerReceivedAt timeIntervalSinceNow] > 45.0) {
-        if (self.logHandler) self.logHandler(@"[Auto-CQ] A queued caller expired before a safe reply slot; resuming CQ.");
+        if (self.logHandler) self.logHandler(@"[Calling you] The station that called has stopped; nothing to answer.");
         _pendingCaller = nil;
         _pendingCallerReceivedAt = nil;
         return NO;
@@ -982,7 +1062,7 @@
     _resumeCQWhenRadioReturnsToRX = NO;
     if (self.logHandler) {
         self.logHandler([NSString stringWithFormat:
-            @"[Auto-CQ] Answering queued caller %@ before sending another CQ.", caller.callerCall]);
+            @"[Calling you] Answering %@, who called while the last contact was going on.", caller.callerCall]);
     }
     [self engageCaller:caller inReplyToSlotParity:parity];
     return YES;
